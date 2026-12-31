@@ -73,7 +73,7 @@ node --check src/app.mjs
 تتوفر موصلات قراءة فقط لـ PostgreSQL وMySQL وMariaDB وMongoDB. عند تهيئة متغير الخادم `DATABASE_MONITORS` بمصفوفة JSON، ينفذ راصد فحصاً فورياً ثم فحوصاً دورية (الحد الأدنى 15 ثانية). يمكن تحديد `engine` بالقيم `postgresql` أو `mysql` أو `mariadb` أو `mongodb`، ويجب أن يطابق بروتوكول عنوان الاتصال المحرك المحدد. مثال PostgreSQL محلي توضيحي؛ لا تضعه في Git أو تشارك كلمة المرور:
 
 ```bash
-export DATABASE_MONITORS='[{"id":"main-db","name":"قاعدة الإنتاج","engine":"postgresql","connectionString":"postgresql://rasid_monitor:YOUR_SECRET@127.0.0.1:5432/appdb","intervalMs":30000}]'
+export DATABASE_MONITORS='[{"id":"main-db","name":"قاعدة الإنتاج","engine":"postgresql","projectId":"demo-app","organizationId":"org-demo","connectionString":"postgresql://rasid_monitor:YOUR_SECRET@127.0.0.1:5432/appdb","intervalMs":30000}]'
 ```
 
 
@@ -89,7 +89,8 @@ export DATABASE_MONITORS='[
 ```
 
 - `GET /api/databases`: قائمة قواعد البيانات وحالتها الحالية.
-- `GET /api/databases/main-db`: المؤشرات وسجل آخر 500 حدث/عينة.
+- `GET /api/databases/main-db`: المؤشرات وسجل آخر 500 حدث/عينة، للإدارة العامة.
+- `GET /api/project/databases` و`GET /api/project/databases/:id`: يعرضان قواعد البيانات المرتبطة حصراً بالمشروع والمؤسسة اللذين يطابقان رمز Bearer. يجب ضبط `projectId` و`organizationId` معاً في كل عنصر من `DATABASE_MONITORS` لظهوره عبر واجهات المشروع؛ الاتصالات غير المسندة لمشروع تبقى إدارية ولا تظهر لرموز المشاريع.
 - كلا المسارين محميان بمصادقة لوحة راصد.
 - المؤشرات تشمل زمن الاتصال، حجم قاعدة البيانات وأكبر الجداول، الاتصالات النشطة والإجمالية والحد الأقصى، نسبة استهلاك الاتصالات، الاتصالات المنتظرة، أطول استعلام نشط، الأقفال المنتظرة، المعاملات وdeadlocks. تختلف المؤشرات المتاحة حسب المحرك والصلاحيات. يستخدم MongoDB مؤشرات serverStatus وdbStats، وتبقى بعض التفاصيل غير متاحة إذا لم تُمنح صلاحيات مراقبة الخادم.
 - يكتشف الموصل الانقطاع والتعافي ويسجل الحدث. يحسب معدل نمو حجم قاعدة البيانات بين العينات، ويمكن ضبط `storageGrowthAlertBytesPerHour` داخل كل عنصر لتفعيل تنبيه عند تجاوز معدل النمو المحدد. لا يعرض بيانات الاعتماد.
