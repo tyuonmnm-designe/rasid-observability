@@ -89,6 +89,8 @@ test('ingest accepts valid project token and summary is protected', async () => 
   const data = await ok.json();
   assert.equal(data.totals.requests, 3);
   assert.equal(data.totals.services, 1);
+  assert.equal(data.projects[0].organizationId, 'default');
+  assert.equal(data.projects[0].projectId, 'demo-app');
   assert.equal(data.totals.healthy, 1);
   assert.equal(data.totals.stale, 0);
 });
@@ -188,6 +190,31 @@ test('summary calculates latency observations and availability samples', async (
   assert.equal(p.latencyP95Ms,50);
   assert.equal(p.availabilityCount,3);
   assert.ok(Math.abs(p.availabilityPercent-(200/3)) < 1e-9);
+});
+
+test('project token cannot ingest for another project and mixed batches are atomic', async () => {
+  const beforeAuth = 'Basic ' + Buffer.from(user + ':' + password).toString('base64');
+  const beforeResponse = await fetch(base + '/api/summary', { headers:{authorization:beforeAuth} });
+  const before = await beforeResponse.json();
+  const forged = await fetch(base + '/api/ingest', {
+    method:'POST',
+    headers:{'content-type':'application/json',authorization:'Bearer '+token},
+    body:JSON.stringify({projectId:'other-project',service:'api',type:'counter',name:'requests',value:99})
+  });
+  assert.equal(forged.status,401);
+  const mixed = await fetch(base + '/api/ingest', {
+    method:'POST',
+    headers:{'content-type':'application/json',authorization:'Bearer '+token},
+    body:JSON.stringify({metrics:[
+      {projectId:'demo-app',service:'atomic-check',type:'counter',name:'requests',value:1},
+      {projectId:'other-project',service:'atomic-check',type:'counter',name:'requests',value:1}
+    ]})
+  });
+  assert.equal(mixed.status,401);
+  const afterResponse = await fetch(base + '/api/summary', { headers:{authorization:beforeAuth} });
+  const after = await afterResponse.json();
+  assert.equal(after.totals.requests,before.totals.requests);
+  assert.equal(after.projects.some(p=>p.service==='atomic-check'),false);
 });
 
 test('database monitoring API is protected and returns an empty list when unconfigured', async () => {
