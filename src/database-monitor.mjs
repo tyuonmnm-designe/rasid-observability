@@ -25,6 +25,10 @@ export function validateDatabaseTargets(raw) {
     if (!allowedProtocols.includes(parsed.protocol) || !parsed.hostname || !parsed.pathname || parsed.pathname === '/') {
       throw new Error('Connection URL does not match the selected database engine');
     }
+    if ((item.projectId === undefined) !== (item.organizationId === undefined) ||
+        (item.projectId !== undefined && (!IDENTIFIER.test(item.projectId) || !IDENTIFIER.test(item.organizationId)))) {
+      throw new Error('Database monitor projectId and organizationId must both be valid identifiers when scoped');
+    }
     return Object.freeze({
       id: item.id,
       name: typeof item.name === 'string' && item.name.trim() ? item.name.trim().slice(0, 100) : item.id,
@@ -34,7 +38,9 @@ export function validateDatabaseTargets(raw) {
       slowQueryThresholdMs: Math.min(60000, Math.max(100, Number(item.slowQueryThresholdMs) || 1000)),
       connectionAlertPercent: Math.min(99, Math.max(50, Number(item.connectionAlertPercent) || 85)),
       longQueryAlertMs: Math.min(300000, Math.max(1000, Number(item.longQueryAlertMs) || 10000)),
-      storageGrowthAlertBytesPerHour: Math.min(1e15, Math.max(0, Number(item.storageGrowthAlertBytesPerHour) || 0))
+      storageGrowthAlertBytesPerHour: Math.min(1e15, Math.max(0, Number(item.storageGrowthAlertBytesPerHour) || 0)),
+      projectId: item.projectId,
+      organizationId: item.organizationId
     });
   });
 }
@@ -237,7 +243,7 @@ export function createDatabaseMonitor(targets, PoolClass, historyStore = null, n
       }
     },
     list() {
-      return entries.map(e => ({ id: e.config.id, name: e.config.name, engine: e.config.engine, historyCount: e.history.length, ...e.current }));
+      return entries.map(e => ({ id: e.config.id, name: e.config.name, engine: e.config.engine, projectId: e.config.projectId ?? null, organizationId: e.config.organizationId ?? null, historyCount: e.history.length, ...e.current }));
     },
     async checkNow(id) {
       const entry = entries.find(x => x.config.id === id);
@@ -247,7 +253,7 @@ export function createDatabaseMonitor(targets, PoolClass, historyStore = null, n
     },
     get(id) {
       const e = entries.find(x => x.config.id === id);
-      return e ? { id: e.config.id, name: e.config.name, engine: e.config.engine, historyCount: e.history.length, ...e.current, history: e.history } : null;
+      return e ? { id: e.config.id, name: e.config.name, engine: e.config.engine, projectId: e.config.projectId ?? null, organizationId: e.config.organizationId ?? null, historyCount: e.history.length, ...e.current, history: e.history } : null;
     },
     async close() {
       for (const e of entries) { if (e.timer) clearInterval(e.timer); if (typeof e.pool.end === 'function') await e.pool.end(); else if (typeof e.pool.close === 'function') await e.pool.close(); }
