@@ -130,15 +130,21 @@ export function createDatabaseWebhookNotifier(rawUrl, fetchImpl = fetch) {
 }
 
 export function createDatabaseMonitor(targets, PoolClass, historyStore = null, notifier = null) {
-  const entries = targets.map(target => ({
+  const entries = targets.map(target => {
+    const adapter = typeof PoolClass === 'function'
+      ? { createPool: config => new PoolClass({ connectionString: config.connectionString, max: 2, connectionTimeoutMillis: 5000, idleTimeoutMillis: 10000, statement_timeout: 5000 }), collect: collectPostgresMetrics }
+      : PoolClass[target.engine];
+    if (!adapter) throw new Error('No database adapter configured for ' + target.engine);
+    return {
     config: target,
-    pool: new PoolClass({ connectionString: target.connectionString, max: 2, connectionTimeoutMillis: 5000, idleTimeoutMillis: 10000, statement_timeout: 5000 }),
+    adapter,
+    pool: adapter.createPool(target),
     current: { status: 'unknown', checkedAt: null },
     history: [],
     timer: null,
     previousStatus: 'unknown',
     activeAlerts: new Map()
-  }));
+  }; });
   async function record(entry, event) {
     entry.history.push(event);
     if (notifier && ['alert','resolved','disconnected','recovered'].includes(event.type)) {
@@ -148,7 +154,7 @@ export function createDatabaseMonitor(targets, PoolClass, historyStore = null, n
   }
   async function check(entry) {
     try {
-      const metrics = await collectPostgresMetrics(entry.pool, entry.config);
+      const metrics = await entry.adapter.collect(entry.pool, entry.config);
       const detected = [];
       if (metrics.connectionUtilizationPercent !== null && metrics.connectionUtilizationPercent >= entry.config.connectionAlertPercent) detected.push({code:'CONNECTIONS_HIGH',message:'استهلاك الاتصالات تجاوز الحد المحدد'});
       if (metrics.waitingLocks > 0) detected.push({code:'LOCK_WAIT',message:'توجد أقفال بانتظار التحرير'});
