@@ -1,0 +1,13 @@
+{
+  "name": "RASID Observability Demo",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:1-20-bullseye",
+  "forwardPorts": [4100],
+  "portsAttributes": {
+    "4100": {
+      "label": "RASID dashboard",
+      "onAutoForward": "openBrowser",
+      "visibility": "private"
+    }
+  },
+  "postCreateCommand": "npm install"
+}
