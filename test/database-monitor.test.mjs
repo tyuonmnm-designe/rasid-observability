@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateDatabaseTargets, collectPostgresMetrics, createDatabaseMonitor } from '../src/database-monitor.mjs';
+import { validateDatabaseTargets, collectPostgresMetrics, createDatabaseMonitor, createDatabaseWebhookNotifier } from '../src/database-monitor.mjs';
 
 test('database target validation rejects unsupported engines and invalid URLs', () => {
   assert.throws(() => validateDatabaseTargets('[]x'));
@@ -93,4 +93,19 @@ test('database monitor raises and resolves performance alerts', async () => {
   assert.equal(cleared.activeAlerts.length,0);
   assert.ok(cleared.history.some(x=>x.type==='resolved'&&x.code==='LOCK_WAIT'));
   await monitor.close();
+});
+
+test('database alert webhook requires HTTPS and sends sanitized event payload', async () => {
+  assert.throws(() => createDatabaseWebhookNotifier('http://example.com/hook'), /HTTPS/);
+  assert.throws(() => createDatabaseWebhookNotifier('https://user:pass@example.com/hook'), /HTTPS/);
+  let sent;
+  const notify=createDatabaseWebhookNotifier('https://alerts.example.com/hook',async (url,options)=>{
+    sent={url:String(url),options};
+    return {ok:true};
+  });
+  await notify({databaseId:'primary',type:'alert',code:'LOCK_WAIT'});
+  assert.equal(sent.url,'https://alerts.example.com/hook');
+  assert.equal(sent.options.method,'POST');
+  assert.equal(JSON.parse(sent.options.body).databaseId,'primary');
+  assert.equal(JSON.parse(sent.options.body).source,'RASID Observability');
 });
