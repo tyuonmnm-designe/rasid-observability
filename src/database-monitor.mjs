@@ -115,18 +115,30 @@ export async function collectPostgresMetrics(pool, options = {}) {
   }
 }
 
-export function createDatabaseWebhookNotifier(rawUrl, fetchImpl = fetch) {
+export function createDatabaseWebhookNotifier(rawUrl, fetchImpl = fetch, options = {}) {
   let target;
   try { target = new URL(rawUrl); } catch { throw new Error('DATABASE_ALERT_WEBHOOK_URL must be a valid HTTPS URL'); }
   if (target.protocol !== 'https:' || target.username || target.password) throw new Error('Database alert webhook must use HTTPS without embedded credentials');
+  const retries = Math.min(5, Math.max(0, Number(options.retries ?? 2)));
+  const baseDelayMs = Math.min(5000, Math.max(0, Number(options.baseDelayMs ?? 250)));
   return async event => {
-    const response = await fetchImpl(target, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ source: 'RASID Observability', ...event }),
-      signal: AbortSignal.timeout(4000)
-    });
-    if (!response.ok) throw new Error('Database alert webhook delivery failed');
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        const response = await fetchImpl(target, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ source: 'RASID Observability', ...event }),
+          signal: AbortSignal.timeout(4000)
+        });
+        if (response.ok) return;
+        if (attempt === retries || (response.status < 500 && response.status !== 429)) {
+          throw new Error('Database alert webhook delivery failed');
+        }
+      } catch (error) {
+        if (attempt === retries || error?.message === 'Database alert webhook delivery failed') throw new Error('Database alert webhook delivery failed');
+      }
+      if (baseDelayMs) await new Promise(resolve => setTimeout(resolve, Math.min(5000, baseDelayMs * (2 ** attempt))));
+    }
   };
 }
 
