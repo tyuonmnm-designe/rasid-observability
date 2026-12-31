@@ -1,11 +1,9 @@
 name: CI
 on:
   push:
-    branches: [main, develop]
+    branches: [main]
   pull_request:
     branches: [main]
-permissions:
-  contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -15,4 +13,4 @@ jobs:
         with:
           node-version: 20
       - run: npm test
-      - run: node --check src/server.mjs
+      - run: node --check src/app.mjs
