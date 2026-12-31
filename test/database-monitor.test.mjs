@@ -22,8 +22,8 @@ test('PostgreSQL collector returns connection, capacity, storage and lock metric
     queries.push(sql);
     if(sql==='SELECT 1') return {rows:[{}]};
     if(sql.includes('pg_database_size')) return {rows:[{database_size_bytes:'4096'}]};
-    if(sql.includes('pg_stat_activity')) return {rows:[{active_connections:2,total_connections:4,max_connections:100,waiting_connections:1,longest_active_query_ms:250}]};
     if(sql.includes('pg_locks')) return {rows:[{lock_count:5,waiting_locks:1}]};
+    if(sql.includes('pg_stat_activity')) return {rows:[{active_connections:2,total_connections:4,max_connections:100,waiting_connections:1,longest_active_query_ms:250}]};
     return {rows:[{transactions:'99',deadlocks:'2'}]};
   },release(){}})};
   const m=await collectPostgresMetrics(pool);
