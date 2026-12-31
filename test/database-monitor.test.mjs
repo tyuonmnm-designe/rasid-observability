@@ -194,3 +194,24 @@ test('database monitor redacts MySQL and MongoDB credentials from connection err
     await monitor.close();
   }
 });
+
+test('database monitor dispatches each configured engine to its own adapter', async () => {
+  const collected=[];
+  const adapters={};
+  for(const engine of ['mysql','mariadb','mongodb']){
+    adapters[engine]={
+      createPool:()=>({end:async()=>{},close:async()=>{}}),
+      collect:async()=>{collected.push(engine);return {status:'healthy',checkedAt:new Date().toISOString(),connectionUtilizationPercent:0,waitingLocks:0,slowQueries:null,longestActiveQueryMs:0};}
+    };
+  }
+  const targets=validateDatabaseTargets([
+    {id:'mysql-a',engine:'mysql',connectionString:'mysql://u:p@localhost/a'},
+    {id:'maria-a',engine:'mariadb',connectionString:'mysql://u:p@localhost/b'},
+    {id:'mongo-a',engine:'mongodb',connectionString:'mongodb://localhost/c'}
+  ]);
+  const monitor=createDatabaseMonitor(targets,adapters);
+  await monitor.start();
+  assert.deepEqual(collected,['mysql','mariadb','mongodb']);
+  assert.equal(monitor.list().length,3);
+  await monitor.close();
+});
