@@ -144,7 +144,8 @@ export function createDatabaseMonitor(targets, PoolClass, historyStore = null, n
     timer: null,
     previousStatus: 'unknown',
     activeAlerts: new Map(),
-    notificationStatus: notifier ? 'configured' : 'disabled'
+    notificationStatus: notifier ? 'configured' : 'disabled',
+    inFlight: false
   }; });
   async function record(entry, event) {
     entry.history.push(event);
@@ -154,6 +155,8 @@ export function createDatabaseMonitor(targets, PoolClass, historyStore = null, n
     }
   }
   async function check(entry) {
+    if (entry.inFlight) return;
+    entry.inFlight = true;
     try {
       const metrics = await entry.adapter.collect(entry.pool, entry.config);
       const detected = [];
@@ -192,6 +195,7 @@ export function createDatabaseMonitor(targets, PoolClass, historyStore = null, n
       try { await historyStore.save(Object.fromEntries(entries.map(item => [item.config.id, item.history]))); }
       catch { entry.current.historyPersistenceError = 'تعذر حفظ السجل التاريخي على القرص'; }
     }
+    entry.inFlight = false;
   }
   return {
     async start() {
