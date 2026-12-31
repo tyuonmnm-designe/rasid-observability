@@ -142,6 +142,12 @@ function buildSummary(sourcePoints) {
 }
 
 const server = http.createServer(async (req, res) => {
+  res.setHeader('x-content-type-options','nosniff');
+  res.setHeader('x-frame-options','DENY');
+  res.setHeader('referrer-policy','no-referrer');
+  res.setHeader('permissions-policy','camera=(), microphone=(), geolocation=()');
+  res.setHeader('cross-origin-resource-policy','same-origin');
+  if(process.env.NODE_ENV==='production')res.setHeader('strict-transport-security','max-age=31536000; includeSubDomains');
   const u = new URL(req.url, 'http://localhost');
   if (req.method === 'POST' && u.pathname === '/api/auth/login') {
     if(!sameOriginRequest(req))return send(res,403,{error:'CSRF_REJECTED'});
@@ -173,6 +179,7 @@ const server = http.createServer(async (req, res) => {
     return send(res,200,{authenticated:true,user:{username:account.username,organizationId:account.organizationId,role:account.role,permissions:account.permissions}});
   }
   if (req.method === 'GET' && u.pathname === '/api/health') return send(res, 200, {status:'ok',service:'rasid-observability',version:'0.3.0'});
+  if (req.method === 'GET' && u.pathname === '/api/ready') return send(res, 200, {status:'ready',storage:'local-file',metricsLoaded:true,databaseMonitors:databaseTargets.length});
   if (req.method === 'GET' && u.pathname === '/login') {
     if (authorized(req)) { res.writeHead(302,{location:'/','cache-control':'no-store'}); return res.end(); }
     res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','content-security-policy':"default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"});
@@ -251,6 +258,11 @@ const server = http.createServer(async (req, res) => {
   }
   return send(res, 404, {error:'NOT_FOUND'});
 });
+server.requestTimeout=15000;
+server.headersTimeout=10000;
+server.keepAliveTimeout=5000;
+server.maxHeadersCount=50;
+server.maxRequestsPerSocket=1000;
 server.listen(port, '0.0.0.0', () => console.log('RASID listening on ' + port));
 async function shutdown() {
   server.close(async () => {
