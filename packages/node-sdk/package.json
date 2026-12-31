@@ -1,0 +1,12 @@
+{
+  "name": "@rasid/node-sdk",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Node.js metrics client for RASID Observability",
+  "exports": {
+    ".": "./index.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
