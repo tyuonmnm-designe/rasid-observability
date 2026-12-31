@@ -11,7 +11,7 @@ export function validateDatabaseTargets(raw) {
   if (targets.length > 50) throw new Error('At most 50 database monitors are allowed');
   const seen = new Set();
   return targets.map(item => {
-    if (!item || typeof item !== 'object' || !IDENTIFIER.test(item.id || '') || seen.has(item.id)) {
+    if (!item || typeof item !== 'object' || typeof item.id !== 'string' || !IDENTIFIER.test(item.id) || seen.has(item.id)) {
       throw new Error('Each database monitor requires a unique valid id');
     }
     seen.add(item.id);
