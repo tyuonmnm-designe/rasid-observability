@@ -104,7 +104,6 @@ const server = http.createServer(async (req, res) => {
       const database = databaseMonitor?.get(databaseId);
       return database ? send(res, 200, database) : send(res, 404, {error:'DATABASE_NOT_FOUND'});
     }
-    }
     if (u.pathname === '/api/summary') {
       const map = new Map();
       for (const p of points) {
