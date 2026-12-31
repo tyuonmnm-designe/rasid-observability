@@ -7,6 +7,7 @@ let child, base, port;
 const user = 'test_operator';
 const password = 'test-password-for-automated-tests';
 const token = 'test-project-token-long-enough';
+const secondToken = 'second-project-token-long-enough';
 
 async function freePort() {
   return await new Promise((resolve, reject) => {
@@ -25,7 +26,10 @@ before(async () => {
   child = spawn(process.execPath, ['src/app.mjs'], {
     env: { ...process.env, PORT: String(port), NODE_ENV: 'production',
       DASHBOARD_USER: user, DASHBOARD_PASSWORD: password,
-      PROJECT_TOKENS: JSON.stringify({ 'demo-app': token }) },
+      PROJECT_TOKENS: JSON.stringify({
+        'demo-app': { token, organizationId: 'org-demo' },
+        'other-app': { token: secondToken, organizationId: 'org-other' }
+      }) },
     stdio: ['ignore', 'pipe', 'pipe']
   });
   await new Promise((resolve, reject) => {
@@ -89,7 +93,7 @@ test('ingest accepts valid project token and summary is protected', async () => 
   const data = await ok.json();
   assert.equal(data.totals.requests, 3);
   assert.equal(data.totals.services, 1);
-  assert.equal(data.projects[0].organizationId, 'default');
+  assert.equal(data.projects[0].organizationId, 'org-demo');
   assert.equal(data.projects[0].projectId, 'demo-app');
   assert.equal(data.totals.healthy, 1);
   assert.equal(data.totals.stale, 0);
@@ -215,6 +219,30 @@ test('project token cannot ingest for another project and mixed batches are atom
   const after = await afterResponse.json();
   assert.equal(after.totals.requests,before.totals.requests);
   assert.equal(after.projects.some(p=>p.service==='atomic-check'),false);
+});
+
+test('project read APIs expose only the project bound to the bearer token', async () => {
+  const sendMetric = (projectId, authToken, value) => fetch(base + '/api/ingest', {
+    method:'POST',
+    headers:{'content-type':'application/json',authorization:'Bearer '+authToken},
+    body:JSON.stringify({projectId,service:'private-api',type:'counter',name:'requests',value})
+  });
+  assert.equal((await sendMetric('other-app',secondToken,7)).status,202);
+  const ownSummary = await fetch(base+'/api/project/summary',{headers:{authorization:'Bearer '+token}});
+  assert.equal(ownSummary.status,200);
+  const own = await ownSummary.json();
+  assert.equal(own.projects.some(p=>p.projectId==='other-app'),false);
+  assert.equal(own.projects.some(p=>p.organizationId==='org-demo'),true);
+  const otherSummary = await fetch(base+'/api/project/summary',{headers:{authorization:'Bearer '+secondToken}});
+  assert.equal(otherSummary.status,200);
+  const other = await otherSummary.json();
+  assert.equal(other.totals.requests,7);
+  assert.equal(other.projects[0].projectId,'other-app');
+  assert.equal(other.projects[0].organizationId,'org-other');
+  const ownEvents = await fetch(base+'/api/project/events',{headers:{authorization:'Bearer '+token}});
+  assert.equal(ownEvents.status,200);
+  assert.equal((await ownEvents.json()).events.some(e=>e.projectId==='other-app'),false);
+  assert.equal((await fetch(base+'/api/project/summary')).status,401);
 });
 
 test('database monitoring API is protected and returns an empty list when unconfigured', async () => {
