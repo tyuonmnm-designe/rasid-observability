@@ -66,7 +66,7 @@ function authorized(req) {
   return i > 0 && raw.slice(0, i) === user && raw.slice(i + 1) === pass;
 }
 function ingestAuth(req, id) {
-  const h = (req.headers.authorization || '').replace(/^Bearer\\s+/i, '');
+  const h = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
   const expected = tokens[id];
   if (typeof expected !== 'string' || !expected || h.length !== expected.length) return false;
   return crypto.timingSafeEqual(Buffer.from(h), Buffer.from(expected));
@@ -82,7 +82,7 @@ const server = http.createServer(async (req, res) => {
     const batch = Array.isArray(body.metrics) ? body.metrics : [body];
     if (!batch.length || batch.length > 100) return send(res, 400, {error:'INVALID_BATCH_SIZE'});
     for (const m of batch) {
-      if (!m || typeof m.projectId !== 'string' || !/^[a-zA-Z0-9][\\w.-]{0,63}$/.test(m.projectId) || !ingestAuth(req, m.projectId)) return send(res, 401, {error:'UNAUTHORIZED_PROJECT'});
+      if (!m || typeof m.projectId !== 'string' || !/^[a-zA-Z0-9][\w.-]{0,63}$/.test(m.projectId) || !ingestAuth(req, m.projectId)) return send(res, 401, {error:'UNAUTHORIZED_PROJECT'});
       if (typeof m.service !== 'string' || typeof m.name !== 'string' || !Number.isFinite(m.value) || !['counter','gauge','histogram','error','availability'].includes(m.type)) return send(res, 422, {error:'INVALID_METRIC'});
     }
     for (const m of batch) { const p = {...m,timestamp:Number(m.timestamp)||Date.now()}; points.push(p); events.unshift(p); }
