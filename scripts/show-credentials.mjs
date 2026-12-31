@@ -1,4 +1,4 @@
-import './load-env.mjs';
+import '../src/load-env.mjs';
 let users, tokens;
 try { users = JSON.parse(process.env.DASHBOARD_USERS || '{}'); tokens = JSON.parse(process.env.PROJECT_TOKENS || '{}'); }
 catch { throw new Error('Invalid credentials in .env'); }
