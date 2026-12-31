@@ -30,7 +30,7 @@ function sameOriginRequest(req) {
   if(site==='cross-site')return false;
   const origin=req.headers.origin;
   if(!origin)return site==='same-origin'||site==='none';
-  try {const parsed=new URL(origin);return parsed.host===req.headers.host&&parsed.protocol===(process.env.NODE_ENV==='production'?'https:':parsed.protocol);} catch{return false;}
+  try {const parsed=new URL(origin);return parsed.host===req.headers.host&&(process.env.NODE_ENV!=='production'||parsed.protocol==='https:');} catch{return false;}
 }
 if (process.env.NODE_ENV === 'production') {
   const configuredTokens = Object.values(tokens);
@@ -135,8 +135,6 @@ function buildSummary(sourcePoints) {
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://localhost');
   if (req.method === 'POST' && u.pathname === '/api/auth/login') {
-    const retryAfter=loginRateLimit(req,'');
-    if(retryAfter){res.writeHead(429,{'retry-after':String(retryAfter),'cache-control':'no-store'});return res.end(JSON.stringify({error:'LOGIN_RATE_LIMITED'}));}
     let raw='';
     for await (const chunk of req) { raw+=chunk; if(raw.length>8192) return send(res,413,{error:'BODY_TOO_LARGE'}); }
     let body; try { body=JSON.parse(raw); } catch { return send(res,400,{error:'INVALID_JSON'}); }
