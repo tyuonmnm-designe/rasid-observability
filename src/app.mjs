@@ -1,6 +1,6 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
-import { validateDatabaseTargets, createDatabaseMonitor } from './database-monitor.mjs';
+import { validateDatabaseTargets, createDatabaseMonitor, createDatabaseWebhookNotifier } from './database-monitor.mjs';
 import { createDatabaseHistoryStore } from './database-history-store.mjs';
 
 const port = Number(process.env.PORT || 4100);
@@ -19,7 +19,8 @@ let databaseMonitor = null;
 if (databaseTargets.length) {
   const { Pool } = await import('pg');
   const historyStore = createDatabaseHistoryStore(process.env.DATABASE_HISTORY_FILE || './data/database-history.json');
-  databaseMonitor = createDatabaseMonitor(databaseTargets, Pool, historyStore);
+  const notifier = process.env.DATABASE_ALERT_WEBHOOK_URL ? createDatabaseWebhookNotifier(process.env.DATABASE_ALERT_WEBHOOK_URL) : null;
+  databaseMonitor = createDatabaseMonitor(databaseTargets, Pool, historyStore, notifier);
   await databaseMonitor.start();
 }
 const points = [];
