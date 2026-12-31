@@ -1,5 +1,9 @@
 name: RASID tests
 
+concurrency:
+  group: rasid-db-integration-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [main]
