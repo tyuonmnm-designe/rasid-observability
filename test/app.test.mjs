@@ -70,7 +70,7 @@ test('production refuses to start without secure credentials and project tokens'
 });
 
 test('dashboard requires authentication', async () => {
-  const r = await fetch(base + '/');
+  const r = await fetch(base + '/', { redirect: 'manual' });
   assert.equal(r.status, 302);
   assert.equal(r.headers.get('location'), '/login');
 });
