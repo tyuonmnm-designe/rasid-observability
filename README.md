@@ -7,20 +7,20 @@
 1. افتح المستودع: https://github.com/tyuonmnm-designe/rasid-observability
 2. اضغط **Code** ثم **Codespaces** ثم **Create codespace on main**.
 3. انتظر تجهيز بيئة التطوير (Node.js 20 أو أحدث).
-4. افتح Terminal داخل Codespace ونفّذ الأوامر التالية، مع استبدال القيم بقيم سرية من اختيارك:
+4. عند إنشاء Codespace ينفذ الإعداد الأولي تلقائياً ويولد حساب مالك ورمز مشروع عشوائيين داخل ملف `.env` محلي مستثنى من Git. عند بدء البيئة يبدأ الخادم تلقائياً ويُحوّل المنفذ 4100 للمتصفح.
+5. لعرض بيانات الدخول في Terminal نفّذ `npm run credentials` (لا تشاركها مع أحد). إذا كنت تشغل بيئة يدوياً خارج Codespaces، استخدم `npm run setup:demo` مرة واحدة ثم `npm start`.
 
 ```bash
 npm install
 export NODE_ENV=production
-export DASHBOARD_USER='rasid_operator'
-export DASHBOARD_PASSWORD='ضع_كلمة_مرور_عشوائية_قوية_هنا'
-export PROJECT_TOKENS='{"demo-app":{"token":"ضع_رمزاً_عشوائياً_طويلاً_هنا","organizationId":"org-demo"}}'
+npm run setup:demo
+npm run credentials
 npm start
 ```
 
-5. افتح تبويب **Ports** أسفل واجهة Codespaces. سيظهر المنفذ **4100** بعد بدء الخادم.
-6. اضغط رابط **Forwarded Address** لفتح لوحة راصد. سيطلب المتصفح اسم المستخدم وكلمة المرور اللذين حددتهما في متغيرات البيئة.
-7. اترك Codespace والخادم قيد التشغيل أثناء العرض. عند إيقاف البيئة يتوقف الديمو، وقد يتغير رابط المنفذ عند إنشاء بيئة جديدة.
+6. افتح تبويب **Ports** أسفل واجهة Codespaces. سيظهر المنفذ **4100** بعد بدء الخادم.
+7. اضغط رابط **Forwarded Address** لفتح لوحة راصد. سجّل الدخول ببيانات `npm run credentials`.
+8. اترك Codespace والخادم قيد التشغيل أثناء العرض. عند إيقاف البيئة يتوقف الديمو، وقد يتغير رابط المنفذ عند إنشاء بيئة جديدة.
 
 **الخصوصية:** اترك المنفذ على **Private**. لا تغيّره إلى Public إلا إذا كنت تقصد مشاركة الديمو، وتأكد من استخدام كلمة مرور قوية وعدم وضع الأسرار في ملفات المستودع أو مشاركتها في المحادثات.
 
