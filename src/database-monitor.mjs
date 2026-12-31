@@ -113,7 +113,7 @@ export async function collectPostgresMetrics(pool, options = {}) {
   }
 }
 
-export function createDatabaseMonitor(targets, PoolClass) {
+export function createDatabaseMonitor(targets, PoolClass, historyStore = null) {
   const entries = targets.map(target => ({
     config: target,
     pool: new PoolClass({ connectionString: target.connectionString, max: 2, connectionTimeoutMillis: 5000, idleTimeoutMillis: 10000, statement_timeout: 5000 }),
@@ -156,9 +156,17 @@ export function createDatabaseMonitor(targets, PoolClass) {
       entry.previousStatus = 'disconnected';
     }
     if (entry.history.length > 500) entry.history.splice(0, entry.history.length - 500);
+    if (historyStore) {
+      try { await historyStore.save(Object.fromEntries(entries.map(item => [item.config.id, item.history]))); }
+      catch { entry.current.historyPersistenceError = 'تعذر حفظ السجل التاريخي على القرص'; }
+    }
   }
   return {
     async start() {
+      if (historyStore) {
+        const restored = await historyStore.load();
+        for (const entry of entries) entry.history = Array.isArray(restored[entry.config.id]) ? restored[entry.config.id].slice(-500) : [];
+      }
       for (const entry of entries) {
         await check(entry);
         entry.timer = setInterval(() => { check(entry).catch(() => {}); }, entry.config.intervalMs);
