@@ -84,7 +84,7 @@ export function createRasidClient(options = {}) {
     gauge: (name, value, extra) => record('gauge', name, value, extra),
     histogram: (name, milliseconds, extra) => record('histogram', name, milliseconds, { unit: 'ms', ...extra }),
     error: (name, count = 1, extra) => record('error', name, count, extra),
-    availability: (name, isAvailable, extra) => record('availability', name, isAvailable ? 1 : 0, extra),
+    availability: (name, isAvailable, extra) => { if (![true,false,0,1].includes(isAvailable)) throw new Error('Availability must be boolean or 0 or 1'); return record('availability', name, isAvailable === true || isAvailable === 1 ? 1 : 0, extra); },
     flush,
     start,
     close,
