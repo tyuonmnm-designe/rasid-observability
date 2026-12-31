@@ -140,10 +140,10 @@ test('dashboard serves external assets with a strict content security policy', a
   assert.equal(js.status, 200);
   assert.match(js.headers.get('content-type') || '', /javascript/);
   const script = await js.text();
-  assert.match(script, /setInterval\\(load,10000\\)/);
-  assert.match(script, /fetch\\('\/api\/databases'/);
-  assert.match(script, /renderDatabases/);
-  assert.match(script, /activeAlerts/);
+  assert.ok(script.includes('setInterval(load,10000)'));
+  assert.ok(script.includes("fetch('/api/databases'"));
+  assert.ok(script.includes('renderDatabases'));
+  assert.ok(script.includes('activeAlerts'));
 });
 
 test('ingest rejects oversized metric labels and invalid timestamps', async () => {
