@@ -30,6 +30,8 @@ before(async () => {
         'demo-app': { token, organizationId: 'org-demo' },
         'other-app': { token: secondToken, organizationId: 'org-other' }
       }),
+      METRICS_STORE_FILE: '/tmp/rasid-test-' + port + '.json',
+      METRIC_ALERT_RULES: JSON.stringify([{id:'errors-high',projectId:'demo-app',service:'api',name:'error-rate',type:'gauge',operator:'gt',threshold:5,severity:'critical'}]),
       DASHBOARD_USERS: JSON.stringify({
         [user]: {password,organizationId:'org-demo',role:'owner'},
         tenant_viewer: {password:'tenant-viewer-password-long',organizationId:'org-demo',role:'viewer'},
@@ -343,4 +345,9 @@ test('readiness endpoint reports initialized local metrics storage',async()=>{
 });
 test('HTTP responses include baseline browser security headers',async()=>{
  const response=await fetch(base+'/api/health');assert.equal(response.headers.get('x-frame-options'),'DENY');assert.equal(response.headers.get('x-content-type-options'),'nosniff');assert.equal(response.headers.get('referrer-policy'),'no-referrer');
+});
+
+test('ingest evaluates metric alert rules and exposes active alerts to authorized dashboard users',async()=>{
+ const response=await fetch(base+'/api/ingest',{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({projectId:'demo-app',service:'api',name:'error-rate',type:'gauge',value:9})});assert.equal(response.status,202);
+ const alerts=await fetch(base+'/api/alerts',{headers:{authorization:'Basic '+Buffer.from(user+':'+password).toString('base64')}});assert.equal(alerts.status,200);const data=await alerts.json();assert.equal(data.alerts.some(a=>a.ruleId==='errors-high'&&a.status==='firing'),true);
 });
