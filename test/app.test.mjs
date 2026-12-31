@@ -181,5 +181,5 @@ test('summary calculates latency observations and availability samples', async (
   assert.equal(p.latencyAvgMs,30);
   assert.equal(p.latencyP95Ms,50);
   assert.equal(p.availabilityCount,3);
-  assert.equal(p.availabilityPercent,200/3);
+  assert.ok(Math.abs(p.availabilityPercent-(200/3)) < 1e-9);
 });
