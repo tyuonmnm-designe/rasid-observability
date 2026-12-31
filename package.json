@@ -1,9 +1,15 @@
 {
   "name": "rasid-observability",
   "version": "0.2.0",
-  "private": true,
+  "private": false,
   "type": "module",
   "description": "RASID centralized observability platform foundation",
-  "scripts": { "start": "node src/server.mjs", "dev": "node --watch src/server.mjs", "test": "node --test" },
-  "engines": { "node": ">=20" }
+  "scripts": {
+    "start": "node src/server.mjs",
+    "dev": "node --watch src/server.mjs",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
 }
