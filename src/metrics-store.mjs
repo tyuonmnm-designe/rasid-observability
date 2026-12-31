@@ -14,10 +14,11 @@ export function createMetricsStore(filePath) {
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('invalid');
         return {
           points: Array.isArray(parsed.points) ? parsed.points.slice(-MAX_POINTS) : [],
-          events: Array.isArray(parsed.events) ? parsed.events.slice(0, MAX_EVENTS) : []
+          events: Array.isArray(parsed.events) ? parsed.events.slice(0, MAX_EVENTS) : [],
+          alerts: Array.isArray(parsed.alerts) ? parsed.alerts.slice(0, 1000) : []
         };
       } catch (error) {
-        if (error.code === 'ENOENT') return { points: [], events: [] };
+        if (error.code === 'ENOENT') return { points: [], events: [], alerts: [] };
         throw new Error('Unable to load persisted monitoring metrics');
       }
     },
@@ -26,7 +27,8 @@ export function createMetricsStore(filePath) {
         await mkdir(dirname(filePath), { recursive: true, mode: 0o700 });
         const data = JSON.stringify({
           points: snapshot.points.slice(-MAX_POINTS),
-          events: snapshot.events.slice(0, MAX_EVENTS)
+          events: snapshot.events.slice(0, MAX_EVENTS),
+          alerts: (snapshot.alerts || []).slice(0, 1000)
         });
         const temp = filePath + '.tmp';
         await writeFile(temp, data, { encoding: 'utf8', mode: 0o600 });
