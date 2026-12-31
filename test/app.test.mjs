@@ -29,6 +29,11 @@ before(async () => {
       PROJECT_TOKENS: JSON.stringify({
         'demo-app': { token, organizationId: 'org-demo' },
         'other-app': { token: secondToken, organizationId: 'org-other' }
+      }),
+      DASHBOARD_USERS: JSON.stringify({
+        [user]: {password,organizationId:'org-demo',role:'owner'},
+        tenant_viewer: {password:'tenant-viewer-password-long',organizationId:'org-demo',role:'viewer'},
+        other_admin: {password:'other-admin-password-long',organizationId:'org-other',role:'admin'}
       }) },
     stdio: ['ignore', 'pipe', 'pipe']
   });
@@ -263,4 +268,26 @@ test('database monitoring API is protected and returns an empty list when unconf
   assert.deepEqual((await list.json()).databases, []);
   const missing = await fetch(base + '/api/databases/unknown', {headers:{authorization:auth}});
   assert.equal(missing.status, 404);
+});
+
+test('dashboard RBAC scopes monitoring reads to the authenticated organization', async () => {
+  const send = (projectId, authToken) => fetch(base+'/api/ingest',{
+    method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+authToken},
+    body:JSON.stringify({projectId,service:'tenant-isolation',type:'counter',name:'requests',value:1})
+  });
+  assert.equal((await send('demo-app',token)).status,202);
+  assert.equal((await send('other-app',secondToken)).status,202);
+  const basicFor=(name,pw)=>'Basic '+Buffer.from(name+':'+pw).toString('base64');
+  const own=await fetch(base+'/api/summary',{headers:{authorization:basicFor('tenant_viewer','tenant-viewer-password-long')}});
+  assert.equal(own.status,200);
+  const ownData=await own.json();
+  assert.equal(ownData.projects.some(p=>p.organizationId==='org-other'),false);
+  assert.equal(ownData.projects.some(p=>p.organizationId==='org-demo'),true);
+  const other=await fetch(base+'/api/summary',{headers:{authorization:basicFor('other_admin','other-admin-password-long')}});
+  assert.equal(other.status,200);
+  const otherData=await other.json();
+  assert.equal(otherData.projects.some(p=>p.organizationId==='org-demo'),false);
+  assert.equal(otherData.projects.some(p=>p.organizationId==='org-other'),true);
+  const events=await fetch(base+'/api/events',{headers:{authorization:basicFor('tenant_viewer','tenant-viewer-password-long')}});
+  assert.equal((await events.json()).events.every(e=>e.organizationId==='org-demo'),true);
 });
