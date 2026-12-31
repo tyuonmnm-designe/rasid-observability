@@ -30,7 +30,9 @@ export function validateDatabaseTargets(raw) {
       engine: 'postgresql',
       connectionString: item.connectionString,
       intervalMs: clampInterval(item.intervalMs),
-      slowQueryThresholdMs: Math.min(60000, Math.max(100, Number(item.slowQueryThresholdMs) || 1000))
+      slowQueryThresholdMs: Math.min(60000, Math.max(100, Number(item.slowQueryThresholdMs) || 1000)),
+      connectionAlertPercent: Math.min(99, Math.max(50, Number(item.connectionAlertPercent) || 85)),
+      longQueryAlertMs: Math.min(300000, Math.max(1000, Number(item.longQueryAlertMs) || 10000))
     });
   });
 }
@@ -118,21 +120,39 @@ export function createDatabaseMonitor(targets, PoolClass) {
     current: { status: 'unknown', checkedAt: null },
     history: [],
     timer: null,
-    previousStatus: 'unknown'
+    previousStatus: 'unknown',
+    activeAlerts: new Map()
   }));
   async function check(entry) {
     try {
       const metrics = await collectPostgresMetrics(entry.pool, entry.config);
-      entry.current = metrics;
+      const detected = [];
+      if (metrics.connectionUtilizationPercent !== null && metrics.connectionUtilizationPercent >= entry.config.connectionAlertPercent) detected.push({code:'CONNECTIONS_HIGH',message:'استهلاك الاتصالات تجاوز الحد المحدد'});
+      if (metrics.waitingLocks > 0) detected.push({code:'LOCK_WAIT',message:'توجد أقفال بانتظار التحرير'});
+      if (metrics.slowQueries !== null && metrics.slowQueries > 0) detected.push({code:'SLOW_QUERIES',message:'تم رصد استعلامات بطيئة'});
+      if (metrics.longestActiveQueryMs >= entry.config.longQueryAlertMs) detected.push({code:'LONG_RUNNING_QUERY',message:'يوجد استعلام نشط تجاوز الزمن المحدد'});
+      const nextCodes = new Set(detected.map(x=>x.code));
+      for (const alert of detected) {
+        if (!entry.activeAlerts.has(alert.code)) entry.history.push({type:'alert',code:alert.code,message:alert.message,at:metrics.checkedAt});
+        entry.activeAlerts.set(alert.code,{...alert,at:metrics.checkedAt});
+      }
+      for (const [code,alert] of entry.activeAlerts) {
+        if (!nextCodes.has(code)) { entry.history.push({type:'resolved',code,message:alert.message,at:metrics.checkedAt}); entry.activeAlerts.delete(code); }
+      }
       if (entry.previousStatus === 'disconnected') {
         entry.history.push({ type: 'recovered', at: metrics.checkedAt });
+        entry.activeAlerts.delete('DATABASE_DISCONNECTED');
       }
       entry.previousStatus = 'healthy';
+      metrics.activeAlerts = [...entry.activeAlerts.values()];
+      entry.current = metrics;
       entry.history.push({ type: 'sample', at: metrics.checkedAt, metrics });
     } catch (error) {
       const at = new Date().toISOString();
       entry.current = { status: 'disconnected', checkedAt: at, error: safeError(error) };
       if (entry.previousStatus !== 'disconnected') entry.history.push({ type: 'disconnected', at, error: entry.current.error });
+      entry.activeAlerts.set('DATABASE_DISCONNECTED',{code:'DATABASE_DISCONNECTED',message:'تعذر الاتصال بقاعدة البيانات',at});
+      entry.current.activeAlerts=[...entry.activeAlerts.values()];
       entry.previousStatus = 'disconnected';
     }
     if (entry.history.length > 500) entry.history.splice(0, entry.history.length - 500);
