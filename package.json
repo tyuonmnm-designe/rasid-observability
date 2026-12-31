@@ -7,7 +7,9 @@
   "scripts": {
     "start": "node src/app.mjs",
     "dev": "node --watch src/app.mjs",
-    "test": "node --test"
+    "test": "node --test",
+    "setup:demo": "node scripts/setup-demo.mjs",
+    "credentials": "node scripts/show-credentials.mjs"
   },
   "engines": {
     "node": ">=20"
