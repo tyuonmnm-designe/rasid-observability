@@ -1,1 +1,18 @@
-{"name":"rasid-observability","version":"0.3.0","private":false,"type":"module","description":"RASID centralized observability demo","scripts":{"start":"node src/app.mjs","dev":"node --watch src/app.mjs","test":"node --test"},"engines":{"node":">=20"}}
+{
+  "name": "rasid-observability",
+  "version": "0.3.0",
+  "private": false,
+  "type": "module",
+  "description": "RASID centralized observability demo",
+  "scripts": {
+    "start": "node src/app.mjs",
+    "dev": "node --watch src/app.mjs",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "pg": "^8.16.3"
+  }
+}
