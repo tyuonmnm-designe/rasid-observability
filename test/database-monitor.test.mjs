@@ -215,3 +215,29 @@ test('database monitor dispatches each configured engine to its own adapter', as
   assert.equal(monitor.list().length,3);
   await monitor.close();
 });
+
+test('database monitor calculates storage growth and can alert on rapid growth', async () => {
+  let size=1000;
+  class GrowthPool {
+    async connect(){return {query:async sql=>{
+      if(sql==='SELECT 1')return {rows:[{}]};
+      if(sql.includes('pg_database_size'))return {rows:[{database_size_bytes:String(size)}]};
+      if(sql.includes('pg_locks'))return {rows:[{lock_count:0,waiting_locks:0}]};
+      if(sql.includes('pg_stat_activity'))return {rows:[{active_connections:1,total_connections:1,max_connections:100,longest_active_query_ms:0}]};
+      if(sql.includes('pg_stat_user_tables'))return {rows:[]};
+      if(sql.includes('pg_stat_statements'))return {rows:[{slow_queries:0,max_query_ms:0,max_mean_query_ms:0}]};
+      return {rows:[{transactions:'1',deadlocks:'0'}]};
+    },release(){}}}
+    async end(){}
+  }
+  const target=validateDatabaseTargets([{id:'growth-db',engine:'postgresql',connectionString:'postgres://u:p@db/app',storageGrowthAlertBytesPerHour:1000}]);
+  const monitor=createDatabaseMonitor(target,GrowthPool);
+  await monitor.start();
+  assert.equal(monitor.get('growth-db').databaseSizeGrowthBytesPerHour,null);
+  size=2000;
+  const next=await monitor.checkNow('growth-db');
+  assert.equal(next.databaseSizeDeltaBytes,1000);
+  assert.equal(next.databaseSizeGrowthPercent,100);
+  assert.ok(next.activeAlerts.some(alert=>alert.code==='STORAGE_GROWTH_HIGH'));
+  await monitor.close();
+});
