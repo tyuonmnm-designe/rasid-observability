@@ -1,5 +1,6 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
+import { validateDatabaseTargets, createDatabaseMonitor } from './database-monitor.mjs';
 
 const port = Number(process.env.PORT || 4100);
 const user = process.env.DASHBOARD_USER || 'operator';
@@ -11,6 +12,13 @@ if (process.env.NODE_ENV === 'production') {
       configuredTokens.some(token => typeof token !== 'string' || token.length < 24)) {
     throw new Error('Production startup blocked: configure DASHBOARD_USER, a DASHBOARD_PASSWORD of at least 16 characters, and PROJECT_TOKENS with tokens of at least 24 characters.');
   }
+}
+const databaseTargets = validateDatabaseTargets(process.env.DATABASE_MONITORS || []);
+let databaseMonitor = null;
+if (databaseTargets.length) {
+  const { Pool } = await import('pg');
+  databaseMonitor = createDatabaseMonitor(databaseTargets, Pool);
+  await databaseMonitor.start();
 }
 const points = [];
 const events = [];
@@ -88,6 +96,12 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && u.pathname.startsWith('/api/')) {
     if (!authorized(req)) { res.writeHead(401, {'www-authenticate':'Basic realm="RASID"','cache-control':'no-store'}); return res.end('Authentication required'); }
     if (u.pathname === '/api/events') return send(res, 200, {events});
+    if (u.pathname === '/api/databases') return send(res, 200, { databases: databaseMonitor ? databaseMonitor.list() : [] });
+    const databaseMatch = u.pathname.match(/^\\/api\\/databases\\/([a-zA-Z0-9][\\w.-]{0,63})$/);
+    if (databaseMatch) {
+      const database = databaseMonitor?.get(databaseMatch[1]);
+      return database ? send(res, 200, database) : send(res, 404, {error:'DATABASE_NOT_FOUND'});
+    }
     if (u.pathname === '/api/summary') {
       const map = new Map();
       for (const p of points) {
@@ -122,3 +136,11 @@ const server = http.createServer(async (req, res) => {
   return send(res, 404, {error:'NOT_FOUND'});
 });
 server.listen(port, '0.0.0.0', () => console.log('RASID listening on ' + port));
+async function shutdown() {
+  server.close(async () => {
+    if (databaseMonitor) await databaseMonitor.close();
+    process.exit(0);
+  });
+}
+process.once('SIGTERM', shutdown);
+process.once('SIGINT', shutdown);
