@@ -1,0 +1,78 @@
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import net from 'node:net';
+
+let child, base, port;
+const user = 'test_operator';
+const password = 'test-password-for-automated-tests';
+const token = 'test-project-token-long-enough';
+
+async function freePort() {
+  return await new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.once('error', reject);
+    s.listen(0, '127.0.0.1', () => {
+      const p = s.address().port;
+      s.close(err => err ? reject(err) : resolve(p));
+    });
+  });
+}
+
+before(async () => {
+  port = await freePort();
+  base = 'http://127.0.0.1:' + port;
+  child = spawn(process.execPath, ['src/app.mjs'], {
+    env: { ...process.env, PORT: String(port), NODE_ENV: 'production',
+      DASHBOARD_USER: user, DASHBOARD_PASSWORD: password,
+      PROJECT_TOKENS: JSON.stringify({ 'demo-app': token }) },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Server startup timeout')), 8000);
+    child.once('error', reject);
+    child.stdout.on('data', data => {
+      if (String(data).includes('RASID listening')) { clearTimeout(timer); resolve(); }
+    });
+    child.once('exit', code => reject(new Error('Server exited: ' + code)));
+  });
+});
+
+after(() => { if (child && child.exitCode === null) child.kill('SIGTERM'); });
+
+test('health endpoint responds', async () => {
+  const r = await fetch(base + '/api/health');
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).status, 'ok');
+});
+
+test('dashboard requires authentication', async () => {
+  const r = await fetch(base + '/');
+  assert.equal(r.status, 401);
+  assert.match(r.headers.get('www-authenticate') || '', /Basic/);
+});
+
+test('ingest rejects missing project token', async () => {
+  const r = await fetch(base + '/api/ingest', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ projectId: 'demo-app', service: 'api', type: 'counter', name: 'requests', value: 1 })
+  });
+  assert.equal(r.status, 401);
+});
+
+test('ingest accepts valid project token and summary is protected', async () => {
+  const payload = { projectId: 'demo-app', service: 'api', type: 'counter', name: 'requests', value: 3 };
+  const ing = await fetch(base + '/api/ingest', {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
+    body: JSON.stringify(payload)
+  });
+  assert.equal(ing.status, 202);
+  const denied = await fetch(base + '/api/summary');
+  assert.equal(denied.status, 401);
+  const auth = 'Basic ' + Buffer.from(user + ':' + password).toString('base64');
+  const ok = await fetch(base + '/api/summary', { headers: { authorization: auth } });
+  assert.equal(ok.status, 200);
+  const data = await ok.json();
+  assert.equal(data.totals.requests, 3);
+  assert.equal(data.totals.services, 1);
+});
