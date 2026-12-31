@@ -143,13 +143,14 @@ export function createDatabaseMonitor(targets, PoolClass, historyStore = null, n
     history: [],
     timer: null,
     previousStatus: 'unknown',
-    activeAlerts: new Map()
+    activeAlerts: new Map(),
+    notificationStatus: notifier ? 'pending' : 'disabled'
   }; });
   async function record(entry, event) {
     entry.history.push(event);
     if (notifier && ['alert','resolved','disconnected','recovered'].includes(event.type)) {
-      try { await notifier({databaseId:entry.config.id,databaseName:entry.config.name,...event}); }
-      catch { entry.current.notificationStatus = 'delivery_failed'; }
+      try { await notifier({databaseId:entry.config.id,databaseName:entry.config.name,...event}); entry.notificationStatus = 'delivered'; }
+      catch { entry.notificationStatus = 'delivery_failed'; }
     }
   }
   async function check(entry) {
@@ -174,6 +175,7 @@ export function createDatabaseMonitor(targets, PoolClass, historyStore = null, n
       }
       entry.previousStatus = 'healthy';
       metrics.activeAlerts = [...entry.activeAlerts.values()];
+      metrics.notificationStatus = entry.notificationStatus;
       entry.current = metrics;
       entry.history.push({ type: 'sample', at: metrics.checkedAt, metrics });
     } catch (error) {
@@ -182,6 +184,7 @@ export function createDatabaseMonitor(targets, PoolClass, historyStore = null, n
       if (entry.previousStatus !== 'disconnected') await record(entry,{ type: 'disconnected', at, error: entry.current.error });
       entry.activeAlerts.set('DATABASE_DISCONNECTED',{code:'DATABASE_DISCONNECTED',message:'تعذر الاتصال بقاعدة البيانات',at});
       entry.current.activeAlerts=[...entry.activeAlerts.values()];
+      entry.current.notificationStatus=entry.notificationStatus;
       entry.previousStatus = 'disconnected';
     }
     if (entry.history.length > 500) entry.history.splice(0, entry.history.length - 500);
