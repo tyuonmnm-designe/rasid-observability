@@ -71,6 +71,18 @@ node --check src/app.mjs
 export DATABASE_MONITORS='[{"id":"main-db","name":"قاعدة الإنتاج","engine":"postgresql","connectionString":"postgresql://rasid_monitor:YOUR_SECRET@127.0.0.1:5432/appdb","intervalMs":30000}]'
 ```
 
+
+مثال يوضح شكل الإعداد عند مراقبة أكثر من محرك (استبدل بيانات الاتصال محلياً ولا تحفظ الأسرار في المستودع):
+
+```bash
+export DATABASE_MONITORS='[
+  {"id":"pg-main","name":"PostgreSQL الرئيسي","engine":"postgresql","connectionString":"postgresql://monitor:SECRET@127.0.0.1:5432/app"},
+  {"id":"mysql-main","name":"MySQL","engine":"mysql","connectionString":"mysql://monitor:SECRET@127.0.0.1:3306/app"},
+  {"id":"maria-main","name":"MariaDB","engine":"mariadb","connectionString":"mysql://monitor:SECRET@127.0.0.1:3306/app"},
+  {"id":"mongo-main","name":"MongoDB","engine":"mongodb","connectionString":"mongodb://monitor:SECRET@127.0.0.1:27017/app"}
+]'
+```
+
 - `GET /api/databases`: قائمة قواعد البيانات وحالتها الحالية.
 - `GET /api/databases/main-db`: المؤشرات وسجل آخر 500 حدث/عينة.
 - كلا المسارين محميان بمصادقة لوحة راصد.
