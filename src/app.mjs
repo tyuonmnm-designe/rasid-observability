@@ -139,6 +139,16 @@ const server = http.createServer(async (req, res) => {
     if (events.length > 200) events.length = 200;
     return send(res, 202, {accepted:batch.length});
   }
+  if (req.method === 'GET' && (u.pathname === '/api/project/databases' || u.pathname.startsWith('/api/project/databases/'))) {
+    const project = ingestAuth(req);
+    if (!project) return send(res, 401, {error:'UNAUTHORIZED_PROJECT'});
+    const scoped = (databaseMonitor?.list() || []).filter(db => db.projectId === project.projectId && db.organizationId === project.organizationId);
+    if (u.pathname === '/api/project/databases') return send(res, 200, {databases:scoped});
+    const databaseId = u.pathname.slice('/api/project/databases/'.length);
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(databaseId)) return send(res, 404, {error:'DATABASE_NOT_FOUND'});
+    if (!scoped.some(db => db.id === databaseId)) return send(res, 404, {error:'DATABASE_NOT_FOUND'});
+    return send(res, 200, databaseMonitor.get(databaseId));
+  }
   if (req.method === 'GET' && (u.pathname === '/api/project/summary' || u.pathname === '/api/project/events')) {
     const project = ingestAuth(req);
     if (!project) return send(res, 401, {error:'UNAUTHORIZED_PROJECT'});
