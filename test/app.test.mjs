@@ -245,6 +245,15 @@ test('project read APIs expose only the project bound to the bearer token', asyn
   assert.equal((await fetch(base+'/api/project/summary')).status,401);
 });
 
+test('project database API requires a token and never lists unscoped database targets', async () => {
+  assert.equal((await fetch(base+'/api/project/databases')).status,401);
+  const response = await fetch(base+'/api/project/databases',{headers:{authorization:'Bearer '+token}});
+  assert.equal(response.status,200);
+  assert.deepEqual((await response.json()).databases,[]);
+  const detail = await fetch(base+'/api/project/databases/not-owned',{headers:{authorization:'Bearer '+token}});
+  assert.equal(detail.status,404);
+});
+
 test('database monitoring API is protected and returns an empty list when unconfigured', async () => {
   const denied = await fetch(base + '/api/databases');
   assert.equal(denied.status, 401);
