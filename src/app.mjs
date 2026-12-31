@@ -5,6 +5,13 @@ const port = Number(process.env.PORT || 4100);
 const user = process.env.DASHBOARD_USER || 'operator';
 const pass = process.env.DASHBOARD_PASSWORD || '';
 const tokens = JSON.parse(process.env.PROJECT_TOKENS || '{}');
+if (process.env.NODE_ENV === 'production') {
+  const configuredTokens = Object.values(tokens);
+  if (user === 'operator' || pass.length < 16 || configuredTokens.length === 0 ||
+      configuredTokens.some(token => typeof token !== 'string' || token.length < 24)) {
+    throw new Error('Production startup blocked: configure DASHBOARD_USER, a DASHBOARD_PASSWORD of at least 16 characters, and PROJECT_TOKENS with tokens of at least 24 characters.');
+  }
+}
 const points = [];
 const events = [];
 
