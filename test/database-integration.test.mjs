@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Pool } from 'pg';
 import { createMysqlAdapter } from '../src/mysql-monitor.mjs';
 import { MongoClient } from 'mongodb';
+import { createPool } from 'mysql2/promise';
 import { collectPostgresMetrics } from '../src/database-monitor.mjs';
 import { collectMongoMetrics } from '../src/mongodb-monitor.mjs';
 
@@ -24,10 +25,7 @@ test('PostgreSQL integration collector works against a real server', {skip:!post
 
 for(const [name,url] of [['MySQL',mysqlUrl],['MariaDB',mariaUrl]]) {
   test(name+' integration collector works against a real server',{skip:!url},async()=>{
-    const adapter=createMysqlAdapter((uri,options)=>{
-      const mysql=requireMysql();
-      return mysql(uri,options);
-    });
+    const adapter=createMysqlAdapter(createPool);
     const pool=adapter.createPool({connectionString:url});
     try {
       const metrics=await adapter.collect(pool);
@@ -38,12 +36,6 @@ for(const [name,url] of [['MySQL',mysqlUrl],['MariaDB',mariaUrl]]) {
     } finally { await pool.end(); }
   });
 }
-
-function requireMysql() {
-  // The adapter factory is injected here so integration tests use the same driver implementation as the app.
-  return mysqlCreatePool;
-}
-import { createPool as mysqlCreatePool } from 'mysql2/promise';
 
 test('MongoDB integration collector works against a real server',{skip:!mongoUrl},async()=>{
   const client=new MongoClient(mongoUrl,{serverSelectionTimeoutMS:5000,maxPoolSize:2});
