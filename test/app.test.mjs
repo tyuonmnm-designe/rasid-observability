@@ -311,7 +311,7 @@ test('dashboard session login rejects invalid credentials',async()=>{
 test('logout-all revokes every active session for the current user',async()=>{
  const login=()=>fetch(base+'/api/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username:'tenant_viewer',password:'tenant-viewer-password-long'})});
  const first=await login(),second=await login();const cookie1=first.headers.get('set-cookie'),cookie2=second.headers.get('set-cookie');
- const response=await fetch(base+'/api/auth/logout-all',{method:'POST',headers:{cookie:cookie1,origin:base,'sec-fetch-site':'same-origin'}});assert.equal(response.status,200);
+ const response=await fetch(base+'/api/auth/logout-all',{method:'POST',headers:{cookie:cookie1,origin:'https://'+new URL(base).host,'sec-fetch-site':'same-origin'}});assert.equal(response.status,200);
  assert.equal((await fetch(base+'/api/auth/me',{headers:{cookie:cookie1}})).status,401);
  assert.equal((await fetch(base+'/api/auth/me',{headers:{cookie:cookie2}})).status,401);
 });
