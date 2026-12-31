@@ -337,3 +337,10 @@ test('browser login page and its assets are available without a session',async()
 test('dashboard API returns JSON 401 without triggering browser Basic Auth prompt',async()=>{
  const response=await fetch(base+'/api/summary');assert.equal(response.status,401);assert.equal(response.headers.get('www-authenticate'),null);
 });
+
+test('readiness endpoint reports initialized local metrics storage',async()=>{
+ const response=await fetch(base+'/api/ready');assert.equal(response.status,200);const data=await response.json();assert.equal(data.status,'ready');assert.equal(data.storage,'local-file');assert.equal(data.metricsLoaded,true);
+});
+test('HTTP responses include baseline browser security headers',async()=>{
+ const response=await fetch(base+'/api/health');assert.equal(response.headers.get('x-frame-options'),'DENY');assert.equal(response.headers.get('x-content-type-options'),'nosniff');assert.equal(response.headers.get('referrer-policy'),'no-referrer');
+});
