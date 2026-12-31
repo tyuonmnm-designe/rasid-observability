@@ -166,7 +166,7 @@ test('ingest rejects oversized metric labels and invalid timestamps', async () =
   ]) {
     const r = await fetch(base + '/api/ingest', {
       method:'POST',
-      headers:{'content-type':'application/json',authorization:auth},
+      headers:{'content-type':'application/json',origin:'https://'+new URL(base).host,'sec-fetch-site':'same-origin',authorization:auth},
       body:JSON.stringify(payload)
     });
     assert.equal(r.status, 422);
@@ -187,7 +187,7 @@ test('summary calculates latency observations and availability samples', async (
     {projectId:'demo-app',service:'metrics-api',type:'availability',name:'service.up',value:0}
   ];
   const ing = await fetch(base + '/api/ingest', {
-    method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token},
+    method:'POST',headers:{'content-type':'application/json',origin:'https://'+new URL(base).host,'sec-fetch-site':'same-origin',authorization:'Bearer '+token},
     body:JSON.stringify({metrics})
   });
   assert.equal(ing.status,202);
@@ -207,13 +207,13 @@ test('project token cannot ingest for another project and mixed batches are atom
   const before = await beforeResponse.json();
   const forged = await fetch(base + '/api/ingest', {
     method:'POST',
-    headers:{'content-type':'application/json',authorization:'Bearer '+token},
+    headers:{'content-type':'application/json',origin:'https://'+new URL(base).host,'sec-fetch-site':'same-origin',authorization:'Bearer '+token},
     body:JSON.stringify({projectId:'other-project',service:'api',type:'counter',name:'requests',value:99})
   });
   assert.equal(forged.status,401);
   const mixed = await fetch(base + '/api/ingest', {
     method:'POST',
-    headers:{'content-type':'application/json',authorization:'Bearer '+token},
+    headers:{'content-type':'application/json',origin:'https://'+new URL(base).host,'sec-fetch-site':'same-origin',authorization:'Bearer '+token},
     body:JSON.stringify({metrics:[
       {projectId:'demo-app',service:'atomic-check',type:'counter',name:'requests',value:1},
       {projectId:'other-project',service:'atomic-check',type:'counter',name:'requests',value:1}
@@ -229,7 +229,7 @@ test('project token cannot ingest for another project and mixed batches are atom
 test('project read APIs expose only the project bound to the bearer token', async () => {
   const sendMetric = (projectId, authToken, value) => fetch(base + '/api/ingest', {
     method:'POST',
-    headers:{'content-type':'application/json',authorization:'Bearer '+authToken},
+    headers:{'content-type':'application/json',origin:'https://'+new URL(base).host,'sec-fetch-site':'same-origin',authorization:'Bearer '+authToken},
     body:JSON.stringify({projectId,service:'private-api',type:'counter',name:'requests',value})
   });
   assert.equal((await sendMetric('other-app',secondToken,7)).status,202);
@@ -272,7 +272,7 @@ test('database monitoring API is protected and returns an empty list when unconf
 
 test('dashboard RBAC scopes monitoring reads to the authenticated organization', async () => {
   const send = (projectId, authToken) => fetch(base+'/api/ingest',{
-    method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+authToken},
+    method:'POST',headers:{'content-type':'application/json',origin:'https://'+new URL(base).host,'sec-fetch-site':'same-origin',authorization:'Bearer '+authToken},
     body:JSON.stringify({projectId,service:'tenant-isolation',type:'counter',name:'requests',value:1})
   });
   assert.equal((await send('demo-app',token)).status,202);
@@ -293,7 +293,7 @@ test('dashboard RBAC scopes monitoring reads to the authenticated organization',
 });
 
 test('dashboard session login, identity, and logout lifecycle',async()=>{
- const login=await fetch(base+'/api/auth/login',{method:'POST',headers:{'content-type':'application/json',origin:'https://'+new URL(base).host,'sec-fetch-site':'same-origin'},body:JSON.stringify({username:'tenant_viewer',password:'tenant-viewer-password-long'})});
+ const login=await fetch(base+'/api/auth/login',{method:'POST',headers:{'content-type':'application/json',origin:'https://'+new URL(base).host,'sec-fetch-site':'same-origin',origin:'https://'+new URL(base).host,'sec-fetch-site':'same-origin'},body:JSON.stringify({username:'tenant_viewer',password:'tenant-viewer-password-long'})});
  assert.equal(login.status,200);
  const data=await login.json();assert.equal(data.authenticated,true);assert.equal(data.user.organizationId,'org-demo');assert.equal(data.user.role,'viewer');
  const cookie=login.headers.get('set-cookie');assert.match(cookie,/HttpOnly/);assert.match(cookie,/SameSite=Strict/);
@@ -303,28 +303,28 @@ test('dashboard session login, identity, and logout lifecycle',async()=>{
  const denied=await fetch(base+'/api/auth/me',{headers:{cookie}});assert.equal(denied.status,401);
 });
 test('dashboard session login rejects invalid credentials',async()=>{
- const response=await fetch(base+'/api/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username:'tenant_viewer',password:'wrong-password'})});
+ const response=await fetch(base+'/api/auth/login',{method:'POST',headers:{'content-type':'application/json',origin:'https://'+new URL(base).host,'sec-fetch-site':'same-origin'},body:JSON.stringify({username:'tenant_viewer',password:'wrong-password'})});
  assert.equal(response.status,401);
 });
 
 
 test('logout-all revokes every active session for the current user',async()=>{
- const login=()=>fetch(base+'/api/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username:'tenant_viewer',password:'tenant-viewer-password-long'})});
+ const login=()=>fetch(base+'/api/auth/login',{method:'POST',headers:{'content-type':'application/json',origin:'https://'+new URL(base).host,'sec-fetch-site':'same-origin'},body:JSON.stringify({username:'tenant_viewer',password:'tenant-viewer-password-long'})});
  const first=await login(),second=await login();const cookie1=first.headers.get('set-cookie'),cookie2=second.headers.get('set-cookie');
  const response=await fetch(base+'/api/auth/logout-all',{method:'POST',headers:{cookie:cookie1,origin:'https://'+new URL(base).host,'sec-fetch-site':'same-origin'}});assert.equal(response.status,200);
  assert.equal((await fetch(base+'/api/auth/me',{headers:{cookie:cookie1}})).status,401);
  assert.equal((await fetch(base+'/api/auth/me',{headers:{cookie:cookie2}})).status,401);
 });
 test('session logout rejects cross-site requests',async()=>{
- const login=await fetch(base+'/api/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username:'tenant_viewer',password:'tenant-viewer-password-long'})});
+ const login=await fetch(base+'/api/auth/login',{method:'POST',headers:{'content-type':'application/json',origin:'https://'+new URL(base).host,'sec-fetch-site':'same-origin'},body:JSON.stringify({username:'tenant_viewer',password:'tenant-viewer-password-long'})});
  const response=await fetch(base+'/api/auth/logout',{method:'POST',headers:{cookie:login.headers.get('set-cookie'),origin:'https://attacker.example','sec-fetch-site':'cross-site'}});assert.equal(response.status,403);
 });
 test('login throttles repeated attempts',async()=>{
- const attempts=[];for(let i=0;i<7;i++)attempts.push(await fetch(base+'/api/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username:'rate_test_user',password:'incorrect-password'})}));
+ const attempts=[];for(let i=0;i<7;i++)attempts.push(await fetch(base+'/api/auth/login',{method:'POST',headers:{'content-type':'application/json',origin:'https://'+new URL(base).host,'sec-fetch-site':'same-origin'},body:JSON.stringify({username:'rate_test_user',password:'incorrect-password'})}));
  assert.equal(attempts[5].status,429);assert.match(attempts[5].headers.get('retry-after')||'',/^\d+$/);
 });
 
 test('login rejects cross-site requests before credential processing',async()=>{
- const response=await fetch(base+'/api/auth/login',{method:'POST',headers:{'content-type':'application/json',origin:'https://attacker.example','sec-fetch-site':'cross-site'},body:JSON.stringify({username:'tenant_viewer',password:'tenant-viewer-password-long'})});
+ const response=await fetch(base+'/api/auth/login',{method:'POST',headers:{'content-type':'application/json',origin:'https://'+new URL(base).host,'sec-fetch-site':'same-origin',origin:'https://attacker.example','sec-fetch-site':'cross-site'},body:JSON.stringify({username:'tenant_viewer',password:'tenant-viewer-password-long'})});
  assert.equal(response.status,403);
 });
