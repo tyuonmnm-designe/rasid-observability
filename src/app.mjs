@@ -1,10 +1,117 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
-const port=Number(process.env.PORT||4100), user=process.env.DASHBOARD_USER||'operator', pass=process.env.DASHBOARD_PASSWORD||'';
-const tokens=JSON.parse(process.env.PROJECT_TOKENS||'{}'), points=[], events=[];
-const html=`<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>راصد | RASID</title><style>*{box-sizing:border-box}body{margin:0;background:#0b1220;color:#e8eefb;font:16px system-ui}header{padding:24px 5%;background:#111d31;border-bottom:1px solid #263750}h1{margin:0;color:#69d5c5}main{padding:24px 5%;max-width:1100px;margin:auto}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px}.card{background:#142238;border:1px solid #2a3d59;border-radius:14px;padding:18px}.muted{color:#9fb0c8}strong{font-size:28px}.healthy{color:#65dfaa}.warn{color:#ffd166}table{width:100%;border-collapse:collapse}td,th{text-align:right;padding:10px;border-bottom:1px solid #2a3d59}button{background:#69d5c5;border:0;padding:10px 16px;border-radius:8px;cursor:pointer}</style><header><h1>راصد | RASID</h1><div class="muted">منصة مراقبة أداء الأنظمة والخدمات</div></header><main><div class="grid"><section class="card"><div class="muted">المشاريع والخدمات</div><strong id="services">0</strong></section><section class="card"><div class="muted">إجمالي الطلبات</div><strong id="requests">0</strong></section><section class="card"><div class="muted">الأخطاء</div><strong id="errors">0</strong></section><section class="card"><div class="muted">حالة المنصة</div><strong class="healthy">تعمل</strong></section></div><section class="card" style="margin-top:18px"><h2>الخدمات المراقبة</h2><div id="projects" class="muted">جارٍ تحميل البيانات...</div><button onclick="load()">تحديث</button></section><section class="card" style="margin-top:18px"><h2>آخر الأحداث</h2><div id="events" class="muted">لا توجد أحداث بعد</div></section><p class="muted">نسخة تجريبية 0.3.0 — لا تستخدم بيانات حساسة.</p></main><script>async function load(){try{let [s,e]=await Promise.all([fetch('/api/summary'),fetch('/api/events')]);if(s.status===401){document.body.innerHTML='<main><h2>يلزم تسجيل الدخول عبر بيانات لوحة التحكم</h2></main>';return}let d=await s.json(),ev=await e.json();services.textContent=d.totals.services;requests.textContent=d.totals.requests;errors.textContent=d.totals.errors;projects.innerHTML=d.projects.map(p=>'<p><b>'+p.projectId+'</b> / '+p.service+' — '+p.status+' — '+p.requests+' طلب</p>').join('')||'بانتظار أول قياس';events.innerHTML=ev.events.slice(0,12).map(x=>'<p>'+new Date(x.timestamp).toLocaleString()+' — '+x.projectId+' / '+x.name+': '+x.value+'</p>').join('')||'لا توجد أحداث بعد'}catch(e){projects.textContent='تعذر الاتصال بالخادم'}}</script><script>load();setInterval(load,10000)</script></html>`;
-function send(res,status,obj){res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});res.end(JSON.stringify(obj))}
-function authorized(req){if(!user||!pass)return process.env.NODE_ENV!=='production';let h=req.headers.authorization||'';if(!h.startsWith('Basic '))return false;let raw=Buffer.from(h.slice(6),'base64').toString();let i=raw.indexOf(':');return i>0&&raw.slice(0,i)===user&&raw.slice(i+1)===pass}
-function ingestAuth(req,id){let h=(req.headers.authorization||'').replace(/^Bearer\s+/i,'');let expected=tokens[id];if(!expected)return false;return h.length===expected.length&&crypto.timingSafeEqual(Buffer.from(h),Buffer.from(expected))}
-const server=http.createServer(async(req,res)=>{let u=new URL(req.url,'http://localhost');if(req.method==='GET'&&u.pathname==='/api/health')return send(res,200,{status:'ok',service:'rasid-observability',version:'0.3.0'});if(req.method==='POST'&&u.pathname==='/api/ingest'){let raw='';for await(const c of req)raw+=c;if(raw.length>32768)return send(res,413,{error:'BODY_TOO_LARGE'});let body;try{body=JSON.parse(raw)}catch{return send(res,400,{error:'INVALID_JSON'})}let batch=Array.isArray(body.metrics)?body.metrics:[body];if(!batch.length||batch.length>100)return send(res,400,{error:'INVALID_BATCH_SIZE'});for(const m of batch){if(!m||typeof m.projectId!=='string'||!/^[a-zA-Z0-9][\w.-]{0,63}$/.test(m.projectId)||!ingestAuth(req,m.projectId))return send(res,401,{error:'UNAUTHORIZED_PROJECT'});if(typeof m.service!=='string'||typeof m.name!=='string'||!Number.isFinite(m.value)||!['counter','gauge','histogram','error','availability'].includes(m.type))return send(res,422,{error:'INVALID_METRIC'})}for(const m of batch){let p={...m,timestamp:Number(m.timestamp)||Date.now()};points.push(p);events.unshift(p)}if(points.length>5000)points.splice(0,points.length-5000);if(events.length>200)events.length=200;return send(res,202,{accepted:batch.length})}if(req.method==='GET'&&u.pathname.startsWith('/api/')){if(!authorized(req)){res.writeHead(401,{'www-authenticate':'Basic realm="RASID"'});return res.end('Authentication required')}if(u.pathname==='/api/events')return send(res,200,{events});if(u.pathname==='/api/summary'){let map=new Map();for(const p of points){let k=p.projectId+':'+p.service,o=map.get(k)||{projectId:p.projectId,service:p.service,requests:0,errors:0,lastSeen:0};if(p.type==='counter')o.requests+=p.value;if(p.type==='error')o.errors+=p.value;o.lastSeen=Math.max(o.lastSeen,p.timestamp);map.set(k,o)}let projects=[...map.values()].map(p=>({...p,status:Date.now()-p.lastSeen>120000?'stale':'healthy'}));return send(res,200,{totals:{services:projects.length,requests:projects.reduce((a,p)=>a+p.requests,0),errors:projects.reduce((a,p)=>a+p.errors,0)},projects})}return send(res,404,{error:'NOT_FOUND'})}if(req.method==='GET'&&(u.pathname==='/'||u.pathname==='/index.html')){if(!authorized(req)){res.writeHead(401,{'www-authenticate':'Basic realm="RASID Dashboard", charset="UTF-8"','cache-control':'no-store'});return res.end('Authentication required')}res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','content-security-policy':"default-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'"});return res.end(html)}send(res,404,{error:'NOT_FOUND'})});
-server.listen(port,'0.0.0.0',()=>console.log('RASID listening on '+port));
+
+const port = Number(process.env.PORT || 4100);
+const user = process.env.DASHBOARD_USER || 'operator';
+const pass = process.env.DASHBOARD_PASSWORD || '';
+const tokens = JSON.parse(process.env.PROJECT_TOKENS || '{}');
+const points = [];
+const events = [];
+
+const html = String.raw\`<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b1424"><title>راصد | مركز المراقبة</title>
+<style>
+:root{color-scheme:dark;--bg:#09111f;--panel:#111e32;--panel2:#152640;--line:#263b59;--muted:#9aabc3;--text:#edf4ff;--mint:#67d9c4;--green:#65dda5;--red:#ff7185;--amber:#ffd27a}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 80% -20%,#1b3452 0,transparent 38%),var(--bg);color:var(--text);font:15px system-ui,-apple-system,sans-serif}
+header{padding:22px max(5%,calc((100% - 1180px)/2));border-bottom:1px solid var(--line);background:#101d30eF;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.brand h1{margin:0;color:var(--mint);font-size:clamp(25px,4vw,36px)}.brand p{margin:5px 0 0;color:var(--muted)}
+.live{display:flex;align-items:center;gap:8px;color:var(--green);font-size:13px}.dot{width:9px;height:9px;background:var(--green);border-radius:50%;box-shadow:0 0 12px var(--green)}
+main{max-width:1180px;margin:auto;padding:25px 5% 50px}.topline{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}.topline h2{margin:0;font-size:21px}.muted{color:var(--muted)}button,input{font:inherit}button{background:var(--mint);color:#06201d;border:0;border-radius:10px;padding:10px 16px;font-weight:700;cursor:pointer}button:active{transform:scale(.98)}button.secondary{background:var(--panel2);border:1px solid var(--line);color:var(--text)}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.card{background:linear-gradient(145deg,#162741,#101c30);border:1px solid var(--line);border-radius:16px;padding:18px;min-width:0;box-shadow:0 8px 28px #0002}.metric-label{color:var(--muted);font-size:14px}.metric-value{font-size:clamp(27px,4vw,36px);font-weight:750;margin-top:9px;direction:ltr;text-align:right}.metric-foot{font-size:12px;color:var(--muted);margin-top:5px}.green{color:var(--green)}.red{color:var(--red)}.amber{color:var(--amber)}
+.section{margin-top:20px}.section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}.section h2{font-size:18px;margin:0}.search{width:min(100%,260px);background:#0b1729;border:1px solid var(--line);color:var(--text);padding:10px 12px;border-radius:9px;outline:none}.search:focus{border-color:var(--mint)}
+.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;min-width:560px}th,td{text-align:right;padding:13px 10px;border-bottom:1px solid #263750}th{font-size:12px;color:var(--muted);font-weight:600}td{font-size:14px}.pill{display:inline-block;padding:4px 9px;border-radius:30px;font-size:12px;background:#193a35;color:var(--green)}.pill.stale{background:#49351c;color:var(--amber)}.empty{text-align:center;padding:26px;color:var(--muted)}
+.events{display:grid;gap:9px}.event{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--line);border-radius:11px;background:#0e1a2c}.event-mark{width:9px;height:9px;flex:none;border-radius:50%;background:var(--mint)}.event-main{min-width:0;flex:1}.event-title{overflow-wrap:anywhere}.event-meta{font-size:12px;color:var(--muted);margin-top:3px}.footer{margin-top:22px;text-align:center;color:var(--muted);font-size:12px}
+@media(max-width:760px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}header{align-items:flex-start}.live{white-space:nowrap}main{padding-top:19px}.card{padding:15px}}
+@media(max-width:390px){.grid{gap:9px}.metric-value{font-size:25px}.card{padding:12px}.brand p{font-size:12px}}
+</style></head>
+<body>
+<header><div class="brand"><h1>RASID <span> | راصد</span></h1><p>مركز مراقبة أداء الأنظمة والخدمات</p></div><div class="live"><i class="dot"></i><span>الخادم متصل</span></div></header>
+<main>
+<div class="topline"><div><h2>نظرة عامة</h2><div class="muted" id="updated">جارٍ تحميل المؤشرات...</div></div><button id="refresh" class="secondary" type="button">تحديث الآن ↻</button></div>
+<div class="grid">
+<section class="card"><div class="metric-label">المشاريع والخدمات</div><div class="metric-value" id="services">—</div><div class="metric-foot">الخدمات التي أرسلت قياسات</div></section>
+<section class="card"><div class="metric-label">إجمالي الطلبات</div><div class="metric-value" id="requests">—</div><div class="metric-foot">الطلبات المسجلة في القياسات</div></section>
+<section class="card"><div class="metric-label">الأخطاء</div><div class="metric-value" id="errors">—</div><div class="metric-foot">الأخطاء المرسلة من الخدمات</div></section>
+<section class="card"><div class="metric-label">الأحداث المسجلة</div><div class="metric-value" id="eventCount">—</div><div class="metric-foot">آخر الأحداث المستلمة</div></section>
+</div>
+<section class="section card"><div class="section-head"><h2>المشاريع والخدمات المراقبة</h2><input id="filter" class="search" type="search" placeholder="ابحث عن مشروع أو خدمة"></div><div class="table-wrap"><table><thead><tr><th>المشروع</th><th>الخدمة</th><th>الطلبات</th><th>الأخطاء</th><th>آخر اتصال</th><th>الحالة</th></tr></thead><tbody id="projectRows"><tr><td colspan="6" class="empty">جارٍ تحميل البيانات...</td></tr></tbody></table></div></section>
+<section class="section card"><div class="section-head"><h2>آخر الأحداث</h2><span class="muted" id="eventHint">تحديث تلقائي كل 10 ثوانٍ</span></div><div class="events" id="eventList"><div class="empty">لا توجد أحداث بعد</div></div></section>
+<div class="footer">RASID Observability · نسخة تجريبية 0.3.0 · لا ترسل بيانات حساسة</div>
+</main>
+<script>
+const byId = id => document.getElementById(id);
+let currentProjects = [];
+function el(tag, text, cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
+function ago(ts){if(!ts)return '—';const sec=Math.max(0,Math.floor((Date.now()-ts)/1000));if(sec<60)return 'قبل '+sec+' ثانية';if(sec<3600)return 'قبل '+Math.floor(sec/60)+' دقيقة';return 'قبل '+Math.floor(sec/3600)+' ساعة'}
+function renderProjects(){const q=byId('filter').value.trim().toLowerCase();const rows=byId('projectRows');rows.replaceChildren();const list=currentProjects.filter(p=>(p.projectId+' '+p.service).toLowerCase().includes(q));if(!list.length){rows.append(el('tr'));rows.firstChild.append(el('td','لا توجد خدمات مطابقة','empty'));rows.firstChild.firstChild.colSpan=6;return}for(const p of list){const tr=el('tr');[p.projectId,p.service,String(p.requests),String(p.errors),ago(p.lastSeen)].forEach(v=>tr.append(el('td',v)));const td=el('td');td.append(el('span',p.status==='healthy'?'متصل':'متوقف عن الإرسال',p.status==='healthy'?'pill':'pill stale'));tr.append(td);rows.append(tr)}}
+function renderEvents(items){const root=byId('eventList');root.replaceChildren();if(!items.length){root.append(el('div','لا توجد أحداث بعد','empty'));return}for(const e of items.slice(0,12)){const item=el('div',undefined,'event');item.append(el('i',undefined,'event-mark'));const main=el('div',undefined,'event-main');main.append(el('div',e.projectId+' · '+e.service+' · '+e.name,'event-title'));main.append(el('div',new Date(e.timestamp).toLocaleString('ar')+' — '+e.type+' — '+e.value,'event-meta'));item.append(main);root.append(item)}}
+async function load(){const btn=byId('refresh');btn.disabled=true;try{const [sr,er]=await Promise.all([fetch('/api/summary',{cache:'no-store'}),fetch('/api/events',{cache:'no-store'})]);if(sr.status===401||er.status===401){document.body.replaceChildren(el('main','انتهت جلسة المصادقة. أعد فتح الرابط وسجّل الدخول.'));return}if(!sr.ok||!er.ok)throw Error('HTTP '+sr.status+' / '+er.status);const data=await sr.json(),ev=await er.json();byId('services').textContent=data.totals.services;byId('requests').textContent=data.totals.requests;byId('errors').textContent=data.totals.errors;byId('eventCount').textContent=ev.events.length;currentProjects=data.projects;renderProjects();renderEvents(ev.events);byId('updated').textContent='آخر تحديث: '+new Date().toLocaleTimeString('ar');}catch(err){byId('updated').textContent='تعذر تحديث البيانات — تحقق من اتصال الخادم';}finally{btn.disabled=false}}
+byId('refresh').addEventListener('click',load);byId('filter').addEventListener('input',renderProjects);load();setInterval(load,10000);
+</script></body></html>\`;
+
+function send(res, status, obj) {
+  res.writeHead(status, {'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});
+  res.end(JSON.stringify(obj));
+}
+function authorized(req) {
+  if (!user || !pass) return process.env.NODE_ENV !== 'production';
+  const h = req.headers.authorization || '';
+  if (!h.startsWith('Basic ')) return false;
+  let raw;
+  try { raw = Buffer.from(h.slice(6), 'base64').toString(); } catch { return false; }
+  const i = raw.indexOf(':');
+  return i > 0 && raw.slice(0, i) === user && raw.slice(i + 1) === pass;
+}
+function ingestAuth(req, id) {
+  const h = (req.headers.authorization || '').replace(/^Bearer\\s+/i, '');
+  const expected = tokens[id];
+  if (typeof expected !== 'string' || !expected || h.length !== expected.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(h), Buffer.from(expected));
+}
+
+const server = http.createServer(async (req, res) => {
+  const u = new URL(req.url, 'http://localhost');
+  if (req.method === 'GET' && u.pathname === '/api/health') return send(res, 200, {status:'ok',service:'rasid-observability',version:'0.3.0'});
+  if (req.method === 'POST' && u.pathname === '/api/ingest') {
+    let raw = '';
+    for await (const c of req) { raw += c; if (raw.length > 32768) return send(res, 413, {error:'BODY_TOO_LARGE'}); }
+    let body; try { body = JSON.parse(raw); } catch { return send(res, 400, {error:'INVALID_JSON'}); }
+    const batch = Array.isArray(body.metrics) ? body.metrics : [body];
+    if (!batch.length || batch.length > 100) return send(res, 400, {error:'INVALID_BATCH_SIZE'});
+    for (const m of batch) {
+      if (!m || typeof m.projectId !== 'string' || !/^[a-zA-Z0-9][\\w.-]{0,63}$/.test(m.projectId) || !ingestAuth(req, m.projectId)) return send(res, 401, {error:'UNAUTHORIZED_PROJECT'});
+      if (typeof m.service !== 'string' || typeof m.name !== 'string' || !Number.isFinite(m.value) || !['counter','gauge','histogram','error','availability'].includes(m.type)) return send(res, 422, {error:'INVALID_METRIC'});
+    }
+    for (const m of batch) { const p = {...m,timestamp:Number(m.timestamp)||Date.now()}; points.push(p); events.unshift(p); }
+    if (points.length > 5000) points.splice(0, points.length - 5000);
+    if (events.length > 200) events.length = 200;
+    return send(res, 202, {accepted:batch.length});
+  }
+  if (req.method === 'GET' && u.pathname.startsWith('/api/')) {
+    if (!authorized(req)) { res.writeHead(401, {'www-authenticate':'Basic realm="RASID"','cache-control':'no-store'}); return res.end('Authentication required'); }
+    if (u.pathname === '/api/events') return send(res, 200, {events});
+    if (u.pathname === '/api/summary') {
+      const map = new Map();
+      for (const p of points) {
+        const k = p.projectId + ':' + p.service;
+        const o = map.get(k) || {projectId:p.projectId,service:p.service,requests:0,errors:0,lastSeen:0};
+        if (p.type === 'counter') o.requests += p.value;
+        if (p.type === 'error') o.errors += p.value;
+        o.lastSeen = Math.max(o.lastSeen, p.timestamp); map.set(k, o);
+      }
+      const projects = [...map.values()].map(p => ({...p,status:Date.now()-p.lastSeen>120000?'stale':'healthy'}));
+      return send(res, 200, {totals:{services:projects.length,requests:projects.reduce((a,p)=>a+p.requests,0),errors:projects.reduce((a,p)=>a+p.errors,0)},projects});
+    }
+    return send(res, 404, {error:'NOT_FOUND'});
+  }
+  if (req.method === 'GET' && (u.pathname === '/' || u.pathname === '/index.html')) {
+    if (!authorized(req)) { res.writeHead(401, {'www-authenticate':'Basic realm="RASID Dashboard"','cache-control':'no-store'}); return res.end('Authentication required'); }
+    res.writeHead(200, {'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','content-security-policy':"default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"});
+    return res.end(html);
+  }
+  return send(res, 404, {error:'NOT_FOUND'});
+});
+server.listen(port, '0.0.0.0', () => console.log('RASID listening on ' + port));
