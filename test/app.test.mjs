@@ -299,7 +299,7 @@ test('dashboard session login, identity, and logout lifecycle',async()=>{
  const cookie=login.headers.get('set-cookie');assert.match(cookie,/HttpOnly/);assert.match(cookie,/SameSite=Strict/);
  const me=await fetch(base+'/api/auth/me',{headers:{cookie}});assert.equal(me.status,200);assert.equal((await me.json()).user.username,'tenant_viewer');
  const summary=await fetch(base+'/api/summary',{headers:{cookie}});assert.equal(summary.status,200);
- const logout=await fetch(base+'/api/auth/logout',{method:'POST',headers:{cookie,origin:base,'sec-fetch-site':'same-origin'}});assert.equal(logout.status,200);
+ const logout=await fetch(base+'/api/auth/logout',{method:'POST',headers:{cookie,origin:'https://'+new URL(base).host,'sec-fetch-site':'same-origin'}});assert.equal(logout.status,200);
  const denied=await fetch(base+'/api/auth/me',{headers:{cookie}});assert.equal(denied.status,401);
 });
 test('dashboard session login rejects invalid credentials',async()=>{
