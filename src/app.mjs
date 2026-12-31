@@ -1,3 +1,4 @@
+import './load-env.mjs';
 import http from 'node:http';
 import { normalizeProjectTokens, authenticateProjectToken } from './project-auth.mjs';
 import { normalizeDashboardUsers, authenticateDashboardUser, hasPermission, scopeToUserOrganization } from './rbac.mjs';
