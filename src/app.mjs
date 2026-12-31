@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { normalizeProjectTokens, authenticateProjectToken } from './project-auth.mjs';
 import { normalizeDashboardUsers, authenticateDashboardUser, hasPermission, scopeToUserOrganization } from './rbac.mjs';
+import { createSessionStore } from './session-store.mjs';
 import { validateDatabaseTargets, createDatabaseMonitor, createDatabaseWebhookNotifier, collectPostgresMetrics } from './database-monitor.mjs';
 import { createMysqlAdapter } from './mysql-monitor.mjs';
 import { createMongoAdapter } from './mongodb-monitor.mjs';
@@ -11,6 +12,7 @@ const user = process.env.DASHBOARD_USER || 'operator';
 const pass = process.env.DASHBOARD_PASSWORD || '';
 const tokens = normalizeProjectTokens(process.env.PROJECT_TOKENS || '{}');
 const dashboardUsers = normalizeDashboardUsers(process.env.DASHBOARD_USERS || '{}', { username:user, password:pass });
+const sessions = createSessionStore({ttlMs:Number(process.env.DASHBOARD_SESSION_TTL_MS)||8*60*60*1000,secure:process.env.NODE_ENV==='production'});
 if (process.env.NODE_ENV === 'production') {
   const configuredTokens = Object.values(tokens);
   const configuredDashboardUsers = Object.values(dashboardUsers);
@@ -81,7 +83,7 @@ function send(res, status, obj) {
   res.end(JSON.stringify(obj));
 }
 function authorized(req) {
-  return authenticateDashboardUser(req.headers.authorization || '', dashboardUsers);
+  return sessions.read(req.headers.cookie) || authenticateDashboardUser(req.headers.authorization || '', dashboardUsers);
 }
 function ingestAuth(req) {
   return authenticateProjectToken(req.headers.authorization || '', tokens);
@@ -113,6 +115,28 @@ function buildSummary(sourcePoints) {
 
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://localhost');
+  if (req.method === 'POST' && u.pathname === '/api/auth/login') {
+    let raw='';
+    for await (const chunk of req) { raw+=chunk; if(raw.length>8192) return send(res,413,{error:'BODY_TOO_LARGE'}); }
+    let body; try { body=JSON.parse(raw); } catch { return send(res,400,{error:'INVALID_JSON'}); }
+    if(typeof body.username!=='string'||typeof body.password!=='string'||body.username.length>64||body.password.length>1024) return send(res,400,{error:'INVALID_CREDENTIALS'});
+    const authorization='Basic '+Buffer.from(body.username+':'+body.password).toString('base64');
+    const account=authenticateDashboardUser(authorization,dashboardUsers);
+    if(!account) return send(res,401,{error:'INVALID_CREDENTIALS'});
+    const session=sessions.create(account);
+    res.writeHead(200,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','set-cookie':session.cookie,'x-content-type-options':'nosniff'});
+    return res.end(JSON.stringify({authenticated:true,user:{username:account.username,organizationId:account.organizationId,role:account.role,permissions:account.permissions,expiresAt:session.expiresAt}}));
+  }
+  if (req.method === 'POST' && u.pathname === '/api/auth/logout') {
+    sessions.revoke(req.headers.cookie||'');
+    res.writeHead(200,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','set-cookie':sessions.clearCookie(),'x-content-type-options':'nosniff'});
+    return res.end(JSON.stringify({authenticated:false}));
+  }
+  if (req.method === 'GET' && u.pathname === '/api/auth/me') {
+    const account=authorized(req);
+    if(!account) return send(res,401,{error:'UNAUTHENTICATED'});
+    return send(res,200,{authenticated:true,user:{username:account.username,organizationId:account.organizationId,role:account.role,permissions:account.permissions}});
+  }
   if (req.method === 'GET' && u.pathname === '/api/health') return send(res, 200, {status:'ok',service:'rasid-observability',version:'0.3.0'});
   if (req.method === 'GET' && u.pathname === '/dashboard.css') {
     res.writeHead(200, {'content-type':'text/css; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});
