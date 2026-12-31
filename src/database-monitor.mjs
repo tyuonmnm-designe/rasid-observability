@@ -21,7 +21,7 @@ export function validateDatabaseTargets(raw) {
     }
     let parsed;
     try { parsed = new URL(item.connectionString); } catch { throw new Error('Invalid database connection URL'); }
-    const allowedProtocols = item.engine === 'postgresql' ? ['postgres:','postgresql:'] : item.engine === 'mariadb' ? ['mariadb:','mysql:'] : ['mysql:'];
+    const allowedProtocols = item.engine === 'postgresql' ? ['postgres:','postgresql:'] : ['mysql:'];
     if (!allowedProtocols.includes(parsed.protocol) || !parsed.hostname || !parsed.pathname || parsed.pathname === '/') {
       throw new Error('Connection URL does not match the selected database engine');
     }
