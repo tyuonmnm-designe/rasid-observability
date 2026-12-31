@@ -11,8 +11,9 @@
       "visibility": "private"
     }
   },
-  "postCreateCommand": "npm install",
+  "postCreateCommand": "npm install && npm run setup:demo",
   "containerEnv": {
     "NODE_ENV": "production"
-  }
+  },
+  "postStartCommand": "bash -lc 'nohup npm start > /tmp/rasid.log 2>&1 &'"
 }
