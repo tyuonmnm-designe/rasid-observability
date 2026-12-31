@@ -76,3 +76,26 @@ test('ingest accepts valid project token and summary is protected', async () => 
   assert.equal(data.totals.requests, 3);
   assert.equal(data.totals.services, 1);
 });
+
+
+test('authenticated dashboard renders monitoring sections and controls', async () => {
+  const auth = 'Basic ' + Buffer.from(user + ':' + password).toString('base64');
+  const r = await fetch(base + '/', { headers: { authorization: auth } });
+  assert.equal(r.status, 200);
+  const page = await r.text();
+  assert.match(page, /المشاريع والخدمات المراقبة/);
+  assert.match(page, /آخر الأحداث/);
+  assert.match(page, /id="filter"/);
+  assert.match(page, /id="refresh"/);
+  assert.match(page, /setInterval\(load,10000\)/);
+});
+
+test('ingest rejects invalid metric values', async () => {
+  const payload = { projectId: 'demo-app', service: 'api', type: 'counter', name: 'requests', value: 'not-a-number' };
+  const r = await fetch(base + '/api/ingest', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
+    body: JSON.stringify(payload)
+  });
+  assert.equal(r.status, 422);
+});
