@@ -75,6 +75,8 @@ test('ingest accepts valid project token and summary is protected', async () => 
   const data = await ok.json();
   assert.equal(data.totals.requests, 3);
   assert.equal(data.totals.services, 1);
+  assert.equal(data.totals.healthy, 1);
+  assert.equal(data.totals.stale, 0);
 });
 
 
@@ -87,6 +89,9 @@ test('authenticated dashboard renders monitoring sections and controls', async (
   assert.match(page, /آخر الأحداث/);
   assert.match(page, /id="filter"/);
   assert.match(page, /id="refresh"/);
+  assert.match(page, /id="export"/);
+  assert.match(page, /id="healthy"/);
+  assert.match(page, /id="stale"/);
   assert.match(page, /setInterval\(load,10000\)/);
 });
 
