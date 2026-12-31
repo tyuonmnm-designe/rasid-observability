@@ -128,14 +128,14 @@ test('dashboard serves external assets with a strict content security policy', a
   assert.match(policy, /script-src 'self'/);
   assert.doesNotMatch(policy, /unsafe-inline/);
   const html = await page.text();
-  assert.match(html, /href="\\/dashboard\\.css"/);
-  assert.match(html, /src="\\/dashboard\\.js"/);
+  assert.match(html, /href="\/dashboard\.css"/);
+  assert.match(html, /src="\/dashboard\.js"/);
   const css = await fetch(base + '/dashboard.css');
   assert.equal(css.status, 200);
-  assert.match(css.headers.get('content-type') || '', /text\\/css/);
+  assert.match(css.headers.get('content-type') || '', /text\/css/);
   assert.match(await css.text(), /color-scheme:dark/);
   const js = await fetch(base + '/dashboard.js');
   assert.equal(js.status, 200);
   assert.match(js.headers.get('content-type') || '', /javascript/);
-  assert.match(await js.text(), /setInterval\\(load,10000\\)/);
+  assert.match(await js.text(), /setInterval\(load,10000\)/);
 });
