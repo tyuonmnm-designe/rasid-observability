@@ -5,10 +5,11 @@
   "type": "module",
   "description": "RASID centralized observability demo",
   "scripts": {
-    "start": "node src/app.mjs",
-    "dev": "node --watch src/app.mjs",
+    "start": "node scripts/start.mjs",
+    "dev": "node --watch scripts/start.mjs",
     "test": "node --test",
     "setup:demo": "node scripts/setup-demo.mjs",
+    "reset:login": "node scripts/reset-login.mjs",
     "credentials": "node scripts/show-credentials.mjs"
   },
   "engines": {
