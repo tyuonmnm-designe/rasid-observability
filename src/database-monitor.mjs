@@ -144,7 +144,7 @@ export function createDatabaseMonitor(targets, PoolClass, historyStore = null, n
     timer: null,
     previousStatus: 'unknown',
     activeAlerts: new Map(),
-    notificationStatus: notifier ? 'pending' : 'disabled'
+    notificationStatus: notifier ? 'configured' : 'disabled'
   }; });
   async function record(entry, event) {
     entry.history.push(event);
