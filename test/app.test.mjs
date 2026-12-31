@@ -291,3 +291,18 @@ test('dashboard RBAC scopes monitoring reads to the authenticated organization',
   const events=await fetch(base+'/api/events',{headers:{authorization:basicFor('tenant_viewer','tenant-viewer-password-long')}});
   assert.equal((await events.json()).events.every(e=>e.organizationId==='org-demo'),true);
 });
+
+test('dashboard session login, identity, and logout lifecycle',async()=>{
+ const login=await fetch(base+'/api/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username:'tenant_viewer',password:'tenant-viewer-password-long'})});
+ assert.equal(login.status,200);
+ const data=await login.json();assert.equal(data.authenticated,true);assert.equal(data.user.organizationId,'org-demo');assert.equal(data.user.role,'viewer');
+ const cookie=login.headers.get('set-cookie');assert.match(cookie,/HttpOnly/);assert.match(cookie,/SameSite=Strict/);
+ const me=await fetch(base+'/api/auth/me',{headers:{cookie}});assert.equal(me.status,200);assert.equal((await me.json()).user.username,'tenant_viewer');
+ const summary=await fetch(base+'/api/summary',{headers:{cookie}});assert.equal(summary.status,200);
+ const logout=await fetch(base+'/api/auth/logout',{method:'POST',headers:{cookie}});assert.equal(logout.status,200);
+ const denied=await fetch(base+'/api/auth/me',{headers:{cookie}});assert.equal(denied.status,401);
+});
+test('dashboard session login rejects invalid credentials',async()=>{
+ const response=await fetch(base+'/api/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username:'tenant_viewer',password:'wrong-password'})});
+ assert.equal(response.status,401);
+});
