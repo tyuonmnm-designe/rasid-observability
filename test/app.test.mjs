@@ -139,3 +139,19 @@ test('dashboard serves external assets with a strict content security policy', a
   assert.match(js.headers.get('content-type') || '', /javascript/);
   assert.match(await js.text(), /setInterval\(load,10000\)/);
 });
+
+test('ingest rejects oversized metric labels and invalid timestamps', async () => {
+  const auth = 'Bearer ' + token;
+  for (const payload of [
+    { projectId:'demo-app', service:'x'.repeat(129), type:'counter', name:'requests', value:1 },
+    { projectId:'demo-app', service:'api', type:'counter', name:'x'.repeat(129), value:1 },
+    { projectId:'demo-app', service:'api', type:'counter', name:'requests', value:1, timestamp:Date.now()+600000 }
+  ]) {
+    const r = await fetch(base + '/api/ingest', {
+      method:'POST',
+      headers:{'content-type':'application/json',authorization:auth},
+      body:JSON.stringify(payload)
+    });
+    assert.equal(r.status, 422);
+  }
+});
