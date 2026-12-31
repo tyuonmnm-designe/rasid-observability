@@ -15,13 +15,13 @@ export function validateDatabaseTargets(raw) {
       throw new Error('Each database monitor requires a unique valid id');
     }
     seen.add(item.id);
-    if (!['postgresql','mysql','mariadb'].includes(item.engine)) throw new Error('Unsupported database engine');
+    if (!['postgresql','mysql','mariadb','mongodb'].includes(item.engine)) throw new Error('Unsupported database engine');
     if (typeof item.connectionString !== 'string' || item.connectionString.length > 4096) {
       throw new Error('A valid server-side connectionString is required');
     }
     let parsed;
     try { parsed = new URL(item.connectionString); } catch { throw new Error('Invalid database connection URL'); }
-    const allowedProtocols = item.engine === 'postgresql' ? ['postgres:','postgresql:'] : ['mysql:'];
+    const allowedProtocols = item.engine === 'postgresql' ? ['postgres:','postgresql:'] : item.engine === 'mongodb' ? ['mongodb:','mongodb+srv:'] : ['mysql:'];
     if (!allowedProtocols.includes(parsed.protocol) || !parsed.hostname || !parsed.pathname || parsed.pathname === '/') {
       throw new Error('Connection URL does not match the selected database engine');
     }
@@ -216,7 +216,7 @@ export function createDatabaseMonitor(targets, PoolClass, historyStore = null, n
       return e ? { id: e.config.id, name: e.config.name, engine: e.config.engine, historyCount: e.history.length, ...e.current, history: e.history } : null;
     },
     async close() {
-      for (const e of entries) { if (e.timer) clearInterval(e.timer); await e.pool.end(); }
+      for (const e of entries) { if (e.timer) clearInterval(e.timer); if (typeof e.pool.end === 'function') await e.pool.end(); else if (typeof e.pool.close === 'function') await e.pool.close(); }
     }
   };
 }
