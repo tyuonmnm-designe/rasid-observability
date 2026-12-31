@@ -59,6 +59,8 @@ npm test
 node --check src/app.mjs
 ```
 
+يتضمن GitHub Actions اختبارات تكامل فعلية مع PostgreSQL 16 وMySQL 8.4 وMariaDB 11 وMongoDB 7، إضافة إلى اختبارات الوحدات.
+
 ## خطة التنفيذ
 
 خطة التطوير المرحلية، بما فيها دعم مراقبة PostgreSQL وMySQL وMariaDB وMongoDB، موثقة في [خطة التنفيذ](docs/IMPLEMENTATION_PLAN.md). إضافة الخطة لا تعني أن هذه الميزات نُفذت بعد.
