@@ -21,6 +21,23 @@ test('database target validation clamps polling interval and keeps credentials s
   assert.equal(target.connectionString,'postgres://user:secret@localhost/app');
 });
 
+test('database monitor ownership must bind both project and organization', () => {
+  const [target] = validateDatabaseTargets([{
+    id:'scoped-db',engine:'postgresql',connectionString:'postgres://monitor:secret@localhost/app',
+    projectId:'app-a',organizationId:'org-a'
+  }]);
+  assert.equal(target.projectId,'app-a');
+  assert.equal(target.organizationId,'org-a');
+  assert.throws(() => validateDatabaseTargets([{
+    id:'partial-db',engine:'postgresql',connectionString:'postgres://monitor:secret@localhost/app',
+    projectId:'app-a'
+  }]), /projectId and organizationId/);
+  assert.throws(() => validateDatabaseTargets([{
+    id:'invalid-scope',engine:'postgresql',connectionString:'postgres://monitor:secret@localhost/app',
+    projectId:'app-a',organizationId:'invalid org'
+  }]), /projectId and organizationId/);
+});
+
 test('PostgreSQL collector returns connection, capacity, storage and lock metrics', async () => {
   const queries=[];
   const pool={connect:async()=>({query:async sql=>{
