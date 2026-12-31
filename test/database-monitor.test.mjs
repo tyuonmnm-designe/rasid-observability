@@ -72,8 +72,8 @@ test('database monitor raises and resolves performance alerts', async () => {
     async connect(){return {query:async sql=>{
       if(sql==='SELECT 1') return {rows:[{}]};
       if(sql.includes('pg_database_size')) return {rows:[{database_size_bytes:'10'}]};
-      if(sql.includes('pg_stat_activity')) return {rows:[{active_connections:overloaded?9:1,total_connections:overloaded?9:1,max_connections:10,waiting_connections:overloaded?1:0,longest_active_query_ms:overloaded?12000:10}]};
       if(sql.includes('pg_locks')) return {rows:[{lock_count:overloaded?2:0,waiting_locks:overloaded?1:0}]};
+      if(sql.includes('pg_stat_activity')) return {rows:[{active_connections:overloaded?9:1,total_connections:overloaded?9:1,max_connections:10,waiting_connections:overloaded?1:0,longest_active_query_ms:overloaded?12000:10}]};
       if(sql.includes('pg_stat_user_tables')) return {rows:[]};
       if(sql.includes('pg_stat_statements')) return {rows:[{slow_queries:overloaded?2:0,max_query_ms:overloaded?5000:10,max_mean_query_ms:overloaded?2000:10}]};
       return {rows:[{transactions:'2',deadlocks:'0'}]};
