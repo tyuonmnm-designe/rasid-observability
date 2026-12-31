@@ -133,3 +133,29 @@ export METRIC_ALERT_RULES='[{"id":"api-errors","projectId":"demo-app","service":
 - تحفظ حالة التنبيه النشطة ضمن مخزن القياسات المحلي وتستعاد بعد إعادة التشغيل.
 - `GET /api/alerts` يعرض التنبيهات النشطة للمستخدم المصرح به ضمن نطاق مؤسسته. تظهر التنبيهات في لوحة راصد.
 - القواعد حالياً تُضبط عبر بيئة الخادم؛ لا توجد بعد واجهة CRUD لإدارة القواعد أو webhook خاص بتنبيهات المقاييس.
+
+
+## ربط تطبيق Node.js باستخدام SDK
+
+أضيفت حزمة مصدرية أولية `packages/node-sdk` لإرسال counter وgauge وhistogram وerror وavailability، مع تجميع دفعات تلقائي وإعادة إدراج الدفعة عند فشل الإرسال. مثال داخل مستودع المشروع:
+
+```js
+import { createRasidClient } from './packages/node-sdk/index.js';
+
+const rasid = createRasidClient({
+  endpoint: process.env.RASID_ENDPOINT,
+  projectToken: process.env.RASID_PROJECT_TOKEN,
+  projectId: 'demo-app',
+  service: 'api',
+  environment: 'production'
+});
+rasid.start();
+rasid.counter('http.requests');
+rasid.histogram('http.response_time', 38);
+rasid.availability('api.up', true);
+
+// عند إيقاف التطبيق:
+await rasid.close();
+```
+
+لا تضع `RASID_PROJECT_TOKEN` في الواجهة الأمامية أو المستودع. الحزمة مصدرية داخل هذا المستودع ولم تُنشر بعد إلى npm.
