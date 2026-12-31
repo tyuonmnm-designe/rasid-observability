@@ -1,6 +1,7 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
-import { validateDatabaseTargets, createDatabaseMonitor, createDatabaseWebhookNotifier } from './database-monitor.mjs';
+import { validateDatabaseTargets, createDatabaseMonitor, createDatabaseWebhookNotifier, collectPostgresMetrics } from './database-monitor.mjs';
+import { createMysqlAdapter } from './mysql-monitor.mjs';
 import { createDatabaseHistoryStore } from './database-history-store.mjs';
 
 const port = Number(process.env.PORT || 4100);
@@ -17,10 +18,23 @@ if (process.env.NODE_ENV === 'production') {
 const databaseTargets = validateDatabaseTargets(process.env.DATABASE_MONITORS || []);
 let databaseMonitor = null;
 if (databaseTargets.length) {
-  const { Pool } = await import('pg');
+  const adapters = {};
+  if (databaseTargets.some(target => target.engine === 'postgresql')) {
+    const { Pool } = await import('pg');
+    adapters.postgresql = {
+      createPool: target => new Pool({connectionString:target.connectionString,max:2,connectionTimeoutMillis:5000,idleTimeoutMillis:10000,statement_timeout:5000}),
+      collect: collectPostgresMetrics
+    };
+  }
+  if (databaseTargets.some(target => target.engine === 'mysql' || target.engine === 'mariadb')) {
+    const mysql2 = await import('mysql2/promise');
+    const adapter = createMysqlAdapter(mysql2.createPool);
+    adapters.mysql = adapter;
+    adapters.mariadb = adapter;
+  }
   const historyStore = createDatabaseHistoryStore(process.env.DATABASE_HISTORY_FILE || './data/database-history.json');
   const notifier = process.env.DATABASE_ALERT_WEBHOOK_URL ? createDatabaseWebhookNotifier(process.env.DATABASE_ALERT_WEBHOOK_URL) : null;
-  databaseMonitor = createDatabaseMonitor(databaseTargets, Pool, historyStore, notifier);
+  databaseMonitor = createDatabaseMonitor(databaseTargets, adapters, historyStore, notifier);
   await databaseMonitor.start();
 }
 const points = [];
