@@ -118,3 +118,24 @@ test('ingest rejects invalid metric values', async () => {
   });
   assert.equal(r.status, 422);
 });
+
+test('dashboard serves external assets with a strict content security policy', async () => {
+  const auth = 'Basic ' + Buffer.from(user + ':' + password).toString('base64');
+  const page = await fetch(base + '/', { headers: { authorization: auth } });
+  assert.equal(page.status, 200);
+  const policy = page.headers.get('content-security-policy') || '';
+  assert.match(policy, /style-src 'self'/);
+  assert.match(policy, /script-src 'self'/);
+  assert.doesNotMatch(policy, /unsafe-inline/);
+  const html = await page.text();
+  assert.match(html, /href="\\/dashboard\\.css"/);
+  assert.match(html, /src="\\/dashboard\\.js"/);
+  const css = await fetch(base + '/dashboard.css');
+  assert.equal(css.status, 200);
+  assert.match(css.headers.get('content-type') || '', /text\\/css/);
+  assert.match(await css.text(), /color-scheme:dark/);
+  const js = await fetch(base + '/dashboard.js');
+  assert.equal(js.status, 200);
+  assert.match(js.headers.get('content-type') || '', /javascript/);
+  assert.match(await js.text(), /setInterval\\(load,10000\\)/);
+});
