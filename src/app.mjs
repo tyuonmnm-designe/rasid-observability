@@ -16,13 +16,13 @@ const sessions = createSessionStore({ttlMs:Number(process.env.DASHBOARD_SESSION_
 const loginAttempts = new Map();
 function loginRateLimit(req, username) {
   const now=Date.now(), windowMs=15*60*1000, limit=5;
-  const ip=String(req.headers['x-forwarded-for']||req.socket.remoteAddress||'unknown').split(',')[0].trim().slice(0,80);
+  const ip=String(req.socket.remoteAddress||'unknown').slice(0,80);
   const key=ip+'|'+String(username||'').toLowerCase().slice(0,64);
   let entry=loginAttempts.get(key);
   if(!entry||now-entry.startedAt>=windowMs){entry={startedAt:now,count:0};loginAttempts.set(key,entry);}
   if(entry.count>=limit)return Math.max(1,Math.ceil((windowMs-(now-entry.startedAt))/1000));
   entry.count++;
-  if(loginAttempts.size>10000){for(const [k,v] of loginAttempts)if(now-v.startedAt>=windowMs)loginAttempts.delete(k);}
+  if(loginAttempts.size>10000){for(const [k,v] of loginAttempts)if(now-v.startedAt>=windowMs)loginAttempts.delete(k);while(loginAttempts.size>10000)loginAttempts.delete(loginAttempts.keys().next().value);}
   return 0;
 }
 function sameOriginRequest(req) {
@@ -135,6 +135,7 @@ function buildSummary(sourcePoints) {
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://localhost');
   if (req.method === 'POST' && u.pathname === '/api/auth/login') {
+    if(!sameOriginRequest(req))return send(res,403,{error:'CSRF_REJECTED'});
     let raw='';
     for await (const chunk of req) { raw+=chunk; if(raw.length>8192) return send(res,413,{error:'BODY_TOO_LARGE'}); }
     let body; try { body=JSON.parse(raw); } catch { return send(res,400,{error:'INVALID_JSON'}); }
