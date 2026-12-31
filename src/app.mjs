@@ -8,7 +8,7 @@ const tokens = JSON.parse(process.env.PROJECT_TOKENS || '{}');
 const points = [];
 const events = [];
 
-const html = String.raw\`<!doctype html>
+const html = String.raw`<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -50,7 +50,7 @@ function renderProjects(){const q=byId('filter').value.trim().toLowerCase();cons
 function renderEvents(items){const root=byId('eventList');root.replaceChildren();if(!items.length){root.append(el('div','لا توجد أحداث بعد','empty'));return}for(const e of items.slice(0,12)){const item=el('div',undefined,'event');item.append(el('i',undefined,'event-mark'));const main=el('div',undefined,'event-main');main.append(el('div',e.projectId+' · '+e.service+' · '+e.name,'event-title'));main.append(el('div',new Date(e.timestamp).toLocaleString('ar')+' — '+e.type+' — '+e.value,'event-meta'));item.append(main);root.append(item)}}
 async function load(){const btn=byId('refresh');btn.disabled=true;try{const [sr,er]=await Promise.all([fetch('/api/summary',{cache:'no-store'}),fetch('/api/events',{cache:'no-store'})]);if(sr.status===401||er.status===401){document.body.replaceChildren(el('main','انتهت جلسة المصادقة. أعد فتح الرابط وسجّل الدخول.'));return}if(!sr.ok||!er.ok)throw Error('HTTP '+sr.status+' / '+er.status);const data=await sr.json(),ev=await er.json();byId('services').textContent=data.totals.services;byId('requests').textContent=data.totals.requests;byId('errors').textContent=data.totals.errors;byId('eventCount').textContent=ev.events.length;currentProjects=data.projects;renderProjects();renderEvents(ev.events);byId('updated').textContent='آخر تحديث: '+new Date().toLocaleTimeString('ar');}catch(err){byId('updated').textContent='تعذر تحديث البيانات — تحقق من اتصال الخادم';}finally{btn.disabled=false}}
 byId('refresh').addEventListener('click',load);byId('filter').addEventListener('input',renderProjects);load();setInterval(load,10000);
-</script></body></html>\`;
+</script></body></html>`;
 
 function send(res, status, obj) {
   res.writeHead(status, {'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});
