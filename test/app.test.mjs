@@ -293,7 +293,7 @@ test('dashboard RBAC scopes monitoring reads to the authenticated organization',
 });
 
 test('dashboard session login, identity, and logout lifecycle',async()=>{
- const login=await fetch(base+'/api/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username:'tenant_viewer',password:'tenant-viewer-password-long'})});
+ const login=await fetch(base+'/api/auth/login',{method:'POST',headers:{'content-type':'application/json',origin:'https://'+new URL(base).host,'sec-fetch-site':'same-origin'},body:JSON.stringify({username:'tenant_viewer',password:'tenant-viewer-password-long'})});
  assert.equal(login.status,200);
  const data=await login.json();assert.equal(data.authenticated,true);assert.equal(data.user.organizationId,'org-demo');assert.equal(data.user.role,'viewer');
  const cookie=login.headers.get('set-cookie');assert.match(cookie,/HttpOnly/);assert.match(cookie,/SameSite=Strict/);
@@ -322,4 +322,9 @@ test('session logout rejects cross-site requests',async()=>{
 test('login throttles repeated attempts',async()=>{
  const attempts=[];for(let i=0;i<7;i++)attempts.push(await fetch(base+'/api/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username:'rate_test_user',password:'incorrect-password'})}));
  assert.equal(attempts[5].status,429);assert.match(attempts[5].headers.get('retry-after')||'',/^\d+$/);
+});
+
+test('login rejects cross-site requests before credential processing',async()=>{
+ const response=await fetch(base+'/api/auth/login',{method:'POST',headers:{'content-type':'application/json',origin:'https://attacker.example','sec-fetch-site':'cross-site'},body:JSON.stringify({username:'tenant_viewer',password:'tenant-viewer-password-long'})});
+ assert.equal(response.status,403);
 });
