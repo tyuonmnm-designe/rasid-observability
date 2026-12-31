@@ -113,7 +113,22 @@ export async function collectPostgresMetrics(pool, options = {}) {
   }
 }
 
-export function createDatabaseMonitor(targets, PoolClass, historyStore = null) {
+export function createDatabaseWebhookNotifier(rawUrl, fetchImpl = fetch) {
+  let target;
+  try { target = new URL(rawUrl); } catch { throw new Error('DATABASE_ALERT_WEBHOOK_URL must be a valid HTTPS URL'); }
+  if (target.protocol !== 'https:' || target.username || target.password) throw new Error('Database alert webhook must use HTTPS without embedded credentials');
+  return async event => {
+    const response = await fetchImpl(target, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ source: 'RASID Observability', ...event }),
+      signal: AbortSignal.timeout(4000)
+    });
+    if (!response.ok) throw new Error('Database alert webhook delivery failed');
+  };
+}
+
+export function createDatabaseMonitor(targets, PoolClass, historyStore = null, notifier = null) {
   const entries = targets.map(target => ({
     config: target,
     pool: new PoolClass({ connectionString: target.connectionString, max: 2, connectionTimeoutMillis: 5000, idleTimeoutMillis: 10000, statement_timeout: 5000 }),
@@ -123,6 +138,13 @@ export function createDatabaseMonitor(targets, PoolClass, historyStore = null) {
     previousStatus: 'unknown',
     activeAlerts: new Map()
   }));
+  async function record(entry, event) {
+    entry.history.push(event);
+    if (notifier && ['alert','resolved','disconnected','recovered'].includes(event.type)) {
+      try { await notifier({databaseId:entry.config.id,databaseName:entry.config.name,...event}); }
+      catch { entry.current.notificationStatus = 'delivery_failed'; }
+    }
+  }
   async function check(entry) {
     try {
       const metrics = await collectPostgresMetrics(entry.pool, entry.config);
@@ -133,14 +155,14 @@ export function createDatabaseMonitor(targets, PoolClass, historyStore = null) {
       if (metrics.longestActiveQueryMs >= entry.config.longQueryAlertMs) detected.push({code:'LONG_RUNNING_QUERY',message:'يوجد استعلام نشط تجاوز الزمن المحدد'});
       const nextCodes = new Set(detected.map(x=>x.code));
       for (const alert of detected) {
-        if (!entry.activeAlerts.has(alert.code)) entry.history.push({type:'alert',code:alert.code,message:alert.message,at:metrics.checkedAt});
+        if (!entry.activeAlerts.has(alert.code)) await record(entry,{type:'alert',code:alert.code,message:alert.message,at:metrics.checkedAt});
         entry.activeAlerts.set(alert.code,{...alert,at:metrics.checkedAt});
       }
       for (const [code,alert] of entry.activeAlerts) {
-        if (!nextCodes.has(code)) { entry.history.push({type:'resolved',code,message:alert.message,at:metrics.checkedAt}); entry.activeAlerts.delete(code); }
+        if (!nextCodes.has(code)) { await record(entry,{type:'resolved',code,message:alert.message,at:metrics.checkedAt}); entry.activeAlerts.delete(code); }
       }
       if (entry.previousStatus === 'disconnected') {
-        entry.history.push({ type: 'recovered', at: metrics.checkedAt });
+        await record(entry,{ type: 'recovered', at: metrics.checkedAt });
         entry.activeAlerts.delete('DATABASE_DISCONNECTED');
       }
       entry.previousStatus = 'healthy';
@@ -150,7 +172,7 @@ export function createDatabaseMonitor(targets, PoolClass, historyStore = null) {
     } catch (error) {
       const at = new Date().toISOString();
       entry.current = { status: 'disconnected', checkedAt: at, error: safeError(error) };
-      if (entry.previousStatus !== 'disconnected') entry.history.push({ type: 'disconnected', at, error: entry.current.error });
+      if (entry.previousStatus !== 'disconnected') await record(entry,{ type: 'disconnected', at, error: entry.current.error });
       entry.activeAlerts.set('DATABASE_DISCONNECTED',{code:'DATABASE_DISCONNECTED',message:'تعذر الاتصال بقاعدة البيانات',at});
       entry.current.activeAlerts=[...entry.activeAlerts.values()];
       entry.previousStatus = 'disconnected';
