@@ -106,7 +106,7 @@ test('authenticated dashboard renders monitoring sections and controls', async (
   assert.match(page, /id="export"/);
   assert.match(page, /id="healthy"/);
   assert.match(page, /id="stale"/);
-  assert.match(page, /setInterval\(load,10000\)/);
+  assert.match(page, /src="\/dashboard\.js" defer/);
 });
 
 test('ingest rejects invalid metric values', async () => {
