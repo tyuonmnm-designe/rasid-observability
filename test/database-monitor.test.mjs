@@ -23,6 +23,8 @@ test('PostgreSQL collector returns connection, capacity, storage and lock metric
     if(sql==='SELECT 1') return {rows:[{}]};
     if(sql.includes('pg_database_size')) return {rows:[{database_size_bytes:'4096'}]};
     if(sql.includes('pg_locks')) return {rows:[{lock_count:5,waiting_locks:1}]};
+    if(sql.includes('pg_stat_user_tables')) return {rows:[{schemaname:'public',table_name:'orders',total_size_bytes:'2048',estimated_rows:'12'}]};
+    if(sql.includes('pg_stat_statements')) return {rows:[{slow_queries:3,max_query_ms:5000,max_mean_query_ms:1200}]};
     if(sql.includes('pg_stat_activity')) return {rows:[{active_connections:2,total_connections:4,max_connections:100,waiting_connections:1,longest_active_query_ms:250}]};
     return {rows:[{transactions:'99',deadlocks:'2'}]};
   },release(){}})};
@@ -33,7 +35,11 @@ test('PostgreSQL collector returns connection, capacity, storage and lock metric
   assert.equal(m.connectionUtilizationPercent,4);
   assert.equal(m.waitingLocks,1);
   assert.equal(m.deadlocks,2);
-  assert.equal(queries.length,5);
+  assert.equal(m.tableCount,1);
+  assert.equal(m.largestTables[0].name,'orders');
+  assert.equal(m.slowQueries,3);
+  assert.equal(m.slowQueryMaxMs,5000);
+  assert.equal(queries.length,7);
 });
 
 test('database monitor records disconnection and recovery without exposing connection strings', async () => {
