@@ -13,6 +13,25 @@ const pass = process.env.DASHBOARD_PASSWORD || '';
 const tokens = normalizeProjectTokens(process.env.PROJECT_TOKENS || '{}');
 const dashboardUsers = normalizeDashboardUsers(process.env.DASHBOARD_USERS || '{}', { username:user, password:pass });
 const sessions = createSessionStore({ttlMs:Number(process.env.DASHBOARD_SESSION_TTL_MS)||8*60*60*1000,secure:process.env.NODE_ENV==='production'});
+const loginAttempts = new Map();
+function loginRateLimit(req, username) {
+  const now=Date.now(), windowMs=15*60*1000, limit=5;
+  const ip=String(req.headers['x-forwarded-for']||req.socket.remoteAddress||'unknown').split(',')[0].trim().slice(0,80);
+  const key=ip+'|'+String(username||'').toLowerCase().slice(0,64);
+  let entry=loginAttempts.get(key);
+  if(!entry||now-entry.startedAt>=windowMs){entry={startedAt:now,count:0};loginAttempts.set(key,entry);}
+  if(entry.count>=limit)return Math.max(1,Math.ceil((windowMs-(now-entry.startedAt))/1000));
+  entry.count++;
+  if(loginAttempts.size>10000){for(const [k,v] of loginAttempts)if(now-v.startedAt>=windowMs)loginAttempts.delete(k);}
+  return 0;
+}
+function sameOriginRequest(req) {
+  const site=String(req.headers['sec-fetch-site']||'').toLowerCase();
+  if(site==='cross-site')return false;
+  const origin=req.headers.origin;
+  if(!origin)return site==='same-origin'||site==='none';
+  try {const parsed=new URL(origin);return parsed.host===req.headers.host&&parsed.protocol===(process.env.NODE_ENV==='production'?'https:':parsed.protocol);} catch{return false;}
+}
 if (process.env.NODE_ENV === 'production') {
   const configuredTokens = Object.values(tokens);
   const configuredDashboardUsers = Object.values(dashboardUsers);
@@ -116,10 +135,14 @@ function buildSummary(sourcePoints) {
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://localhost');
   if (req.method === 'POST' && u.pathname === '/api/auth/login') {
+    const retryAfter=loginRateLimit(req,'');
+    if(retryAfter){res.writeHead(429,{'retry-after':String(retryAfter),'cache-control':'no-store'});return res.end(JSON.stringify({error:'LOGIN_RATE_LIMITED'}));}
     let raw='';
     for await (const chunk of req) { raw+=chunk; if(raw.length>8192) return send(res,413,{error:'BODY_TOO_LARGE'}); }
     let body; try { body=JSON.parse(raw); } catch { return send(res,400,{error:'INVALID_JSON'}); }
     if(typeof body.username!=='string'||typeof body.password!=='string'||body.username.length>64||body.password.length>1024) return send(res,400,{error:'INVALID_CREDENTIALS'});
+    const accountRateAfter=loginRateLimit(req,body.username);
+    if(accountRateAfter){res.writeHead(429,{'retry-after':String(accountRateAfter),'cache-control':'no-store'});return res.end(JSON.stringify({error:'LOGIN_RATE_LIMITED'}));}
     const authorization='Basic '+Buffer.from(body.username+':'+body.password).toString('base64');
     const account=authenticateDashboardUser(authorization,dashboardUsers);
     if(!account) return send(res,401,{error:'INVALID_CREDENTIALS'});
@@ -127,8 +150,12 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','set-cookie':session.cookie,'x-content-type-options':'nosniff'});
     return res.end(JSON.stringify({authenticated:true,user:{username:account.username,organizationId:account.organizationId,role:account.role,permissions:account.permissions,expiresAt:session.expiresAt}}));
   }
-  if (req.method === 'POST' && u.pathname === '/api/auth/logout') {
-    sessions.revoke(req.headers.cookie||'');
+  if (req.method === 'POST' && (u.pathname === '/api/auth/logout' || u.pathname === '/api/auth/logout-all')) {
+    const account=authorized(req);
+    if(!account)return send(res,401,{error:'UNAUTHENTICATED'});
+    if(!sameOriginRequest(req))return send(res,403,{error:'CSRF_REJECTED'});
+    if(u.pathname==='/api/auth/logout-all')sessions.revokeUser(account.username);
+    else sessions.revoke(req.headers.cookie||'');
     res.writeHead(200,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','set-cookie':sessions.clearCookie(),'x-content-type-options':'nosniff'});
     return res.end(JSON.stringify({authenticated:false}));
   }
