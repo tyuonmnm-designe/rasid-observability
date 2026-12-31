@@ -46,6 +46,20 @@ test('health endpoint responds', async () => {
   assert.equal((await r.json()).status, 'ok');
 });
 
+test('production refuses to start without secure credentials and project tokens', async () => {
+  const p = await freePort();
+  const child = spawn(process.execPath, ['src/app.mjs'], {
+    env: { ...process.env, PORT: String(p), NODE_ENV: 'production',
+      DASHBOARD_USER: '', DASHBOARD_PASSWORD: '', PROJECT_TOKENS: '{}' },
+    stdio: ['ignore', 'ignore', 'pipe']
+  });
+  let stderr = '';
+  child.stderr.on('data', chunk => { stderr += chunk; });
+  const code = await new Promise(resolve => child.once('exit', resolve));
+  assert.notEqual(code, 0);
+  assert.match(stderr, /Production startup blocked/);
+});
+
 test('dashboard requires authentication', async () => {
   const r = await fetch(base + '/');
   assert.equal(r.status, 401);
