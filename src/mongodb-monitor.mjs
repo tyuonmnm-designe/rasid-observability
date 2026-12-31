@@ -24,16 +24,26 @@ export async function collectMongoMetrics(client, options = {}) {
   }
   let collections = [];
   try {
-    const names = await database.listCollections({}, {nameOnly:true}).toArray();
-    const sized = [];
-    for (const item of names.slice(0,100)) {
-      try {
-        const c = await database.command({collStats:item.name,scale:1});
-        sized.push({name:item.name,sizeBytes:numeric(c.storageSize)+numeric(c.totalIndexSize),estimatedRows:numeric(c.count)});
-      } catch {}
-    }
-    collections = sized.sort((a,b)=>b.sizeBytes-a.sizeBytes).slice(0,10);
-  } catch {}
+    const rows = await database.aggregate([
+      {$collStats:{storageStats:{}}},
+      {$project:{ns:1,sizeBytes:{$add:['$storageStats.storageSize','$storageStats.totalIndexSize']},estimatedRows:'$storageStats.count'}},
+      {$sort:{sizeBytes:-1}},
+      {$limit:10}
+    ]).toArray();
+    collections = rows.map(row=>({name:String(row.ns || '').split('.').slice(1).join('.'),sizeBytes:numeric(row.sizeBytes),estimatedRows:numeric(row.estimatedRows)}));
+  } catch {
+    try {
+      const names = await database.listCollections({}, {nameOnly:true}).toArray();
+      const sized = [];
+      for (const item of names.slice(0,10)) {
+        try {
+          const c = await database.command({collStats:item.name,scale:1});
+          sized.push({name:item.name,sizeBytes:numeric(c.storageSize)+numeric(c.totalIndexSize),estimatedRows:numeric(c.count)});
+        } catch {}
+      }
+      collections = sized.sort((a,b)=>b.sizeBytes-a.sizeBytes).slice(0,10);
+    } catch {}
+  }
   const current = numeric(connections.current);
   const available = numeric(connections.available);
   const activeOperations = numeric(server?.globalLock?.activeClients?.total);
