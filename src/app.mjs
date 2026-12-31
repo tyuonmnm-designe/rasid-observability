@@ -1,5 +1,5 @@
 import http from 'node:http';
-import crypto from 'node:crypto';
+import { normalizeProjectTokens, authenticateProjectToken } from './project-auth.mjs';
 import { validateDatabaseTargets, createDatabaseMonitor, createDatabaseWebhookNotifier, collectPostgresMetrics } from './database-monitor.mjs';
 import { createMysqlAdapter } from './mysql-monitor.mjs';
 import { createMongoAdapter } from './mongodb-monitor.mjs';
@@ -8,11 +8,11 @@ import { createDatabaseHistoryStore } from './database-history-store.mjs';
 const port = Number(process.env.PORT || 4100);
 const user = process.env.DASHBOARD_USER || 'operator';
 const pass = process.env.DASHBOARD_PASSWORD || '';
-const tokens = JSON.parse(process.env.PROJECT_TOKENS || '{}');
+const tokens = normalizeProjectTokens(process.env.PROJECT_TOKENS || '{}');
 if (process.env.NODE_ENV === 'production') {
   const configuredTokens = Object.values(tokens);
   if (user === 'operator' || pass.length < 16 || configuredTokens.length === 0 ||
-      configuredTokens.some(token => typeof token !== 'string' || token.length < 24)) {
+      configuredTokens.some(project => project.token.length < 24)) {
     throw new Error('Production startup blocked: configure DASHBOARD_USER, a DASHBOARD_PASSWORD of at least 16 characters, and PROJECT_TOKENS with tokens of at least 24 characters.');
   }
 }
@@ -83,13 +83,9 @@ function authorized(req) {
   const i = raw.indexOf(':');
   return i > 0 && raw.slice(0, i) === user && raw.slice(i + 1) === pass;
 }
-function ingestAuth(req, id) {
-  const h = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-  const expected = tokens[id];
-  if (typeof expected !== 'string' || !expected || h.length !== expected.length) return false;
-  return crypto.timingSafeEqual(Buffer.from(h), Buffer.from(expected));
+function ingestAuth(req) {
+  return authenticateProjectToken(req.headers.authorization || '', tokens);
 }
-
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://localhost');
   if (req.method === 'GET' && u.pathname === '/api/health') return send(res, 200, {status:'ok',service:'rasid-observability',version:'0.3.0'});
@@ -107,11 +103,13 @@ const server = http.createServer(async (req, res) => {
     let body; try { body = JSON.parse(raw); } catch { return send(res, 400, {error:'INVALID_JSON'}); }
     const batch = Array.isArray(body.metrics) ? body.metrics : [body];
     if (!batch.length || batch.length > 100) return send(res, 400, {error:'INVALID_BATCH_SIZE'});
+    const project = ingestAuth(req);
+    if (!project) return send(res, 401, {error:'UNAUTHORIZED_PROJECT'});
     for (const m of batch) {
-      if (!m || typeof m.projectId !== 'string' || !/^[a-zA-Z0-9][\w.-]{0,63}$/.test(m.projectId) || !ingestAuth(req, m.projectId)) return send(res, 401, {error:'UNAUTHORIZED_PROJECT'});
+      if (!m || typeof m.projectId !== 'string' || !/^[a-zA-Z0-9][\w.-]{0,63}$/.test(m.projectId) || m.projectId !== project.projectId) return send(res, 401, {error:'UNAUTHORIZED_PROJECT'});
       if (typeof m.service !== 'string' || !m.service.trim() || m.service.length > 128 || typeof m.name !== 'string' || !m.name.trim() || m.name.length > 128 || typeof m.value !== 'number' || !Number.isFinite(m.value) || (m.timestamp !== undefined && (typeof m.timestamp !== 'number' || !Number.isFinite(m.timestamp) || m.timestamp < 0 || m.timestamp > Date.now() + 300000)) || !['counter','gauge','histogram','error','availability'].includes(m.type)) return send(res, 422, {error:'INVALID_METRIC'});
     }
-    for (const m of batch) { const p = {...m,timestamp:Number(m.timestamp)||Date.now()}; points.push(p); events.unshift(p); }
+    for (const m of batch) { const p = {...m,organizationId:project.organizationId,timestamp:Number(m.timestamp)||Date.now()}; points.push(p); events.unshift(p); }
     if (points.length > 5000) points.splice(0, points.length - 5000);
     if (events.length > 200) events.length = 200;
     return send(res, 202, {accepted:batch.length});
@@ -130,8 +128,8 @@ const server = http.createServer(async (req, res) => {
     if (u.pathname === '/api/summary') {
       const map = new Map();
       for (const p of points) {
-        const k = p.projectId + ':' + p.service;
-        const o = map.get(k) || {projectId:p.projectId,service:p.service,requests:0,errors:0,lastSeen:0,latencySamples:[],availabilitySamples:[]};
+        const k = p.organizationId + ':' + p.projectId + ':' + p.service;
+        const o = map.get(k) || {organizationId:p.organizationId,projectId:p.projectId,service:p.service,requests:0,errors:0,lastSeen:0,latencySamples:[],availabilitySamples:[]};
         if (p.type === 'counter') o.requests += p.value;
         if (p.type === 'error') o.errors += p.value;
         // histogram values are individual latency observations in milliseconds.
