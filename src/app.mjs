@@ -92,12 +92,24 @@ const server = http.createServer(async (req, res) => {
       const map = new Map();
       for (const p of points) {
         const k = p.projectId + ':' + p.service;
-        const o = map.get(k) || {projectId:p.projectId,service:p.service,requests:0,errors:0,lastSeen:0};
+        const o = map.get(k) || {projectId:p.projectId,service:p.service,requests:0,errors:0,lastSeen:0,latencySamples:[],availabilitySamples:[]};
         if (p.type === 'counter') o.requests += p.value;
         if (p.type === 'error') o.errors += p.value;
+        // histogram values are individual latency observations in milliseconds.
+        if (p.type === 'histogram' && p.value >= 0) o.latencySamples.push(p.value);
+        // availability samples use 1 = up and 0 = down.
+        if (p.type === 'availability' && (p.value === 0 || p.value === 1)) o.availabilitySamples.push(p.value);
         o.lastSeen = Math.max(o.lastSeen, p.timestamp); map.set(k, o);
       }
-      const projects = [...map.values()].map(p => ({...p,status:Date.now()-p.lastSeen>120000?'stale':'healthy'}));
+      const projects = [...map.values()].map(p => {
+        const latency = p.latencySamples.sort((a,b)=>a-b);
+        const count = latency.length;
+        const p95 = count ? latency[Math.max(0,Math.ceil(count*0.95)-1)] : null;
+        const availabilityCount = p.availabilitySamples.length;
+        const availabilityPercent = availabilityCount ? p.availabilitySamples.reduce((a,v)=>a+v,0)/availabilityCount*100 : null;
+        const {latencySamples,availabilitySamples,...base} = p;
+        return {...base,latencyCount:count,latencyAvgMs:count?latency.reduce((a,v)=>a+v,0)/count:null,latencyP95Ms:p95,availabilityCount,availabilityPercent,status:Date.now()-p.lastSeen>120000?'stale':'healthy'};
+      });
       return send(res, 200, {totals:{services:projects.length,requests:projects.reduce((a,p)=>a+p.requests,0),errors:projects.reduce((a,p)=>a+p.errors,0),healthy:projects.filter(p=>p.status==='healthy').length,stale:projects.filter(p=>p.status==='stale').length},projects});
     }
     return send(res, 404, {error:'NOT_FOUND'});
