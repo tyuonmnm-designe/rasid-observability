@@ -41,7 +41,7 @@ export function validateDatabaseTargets(raw) {
 const numeric = value => Number(value ?? 0);
 const safeError = error => {
   const message = String(error?.message || 'Database check failed');
-  return message.replace(/((?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\\+srv)?):\\/\\/)[^\\s]+/gi, '$1[redacted]').slice(0, 240);
+  return message.replace(/((?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?):\/\/)[^\s]+/gi, '$1[redacted]').slice(0, 240);
 };
 
 export async function collectPostgresMetrics(pool, options = {}) {
