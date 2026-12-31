@@ -26,7 +26,7 @@ const html = String.raw`<!doctype html>
 <body>
 <header><div class="brand"><h1>RASID <span> | راصد</span></h1><p>مركز مراقبة أداء الأنظمة والخدمات</p></div><div class="live"><i class="dot"></i><span>الخادم متصل</span></div></header>
 <main>
-<div class="topline"><div><h2>نظرة عامة</h2><div class="muted" id="updated">جارٍ تحميل المؤشرات...</div></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button id="export" class="secondary" type="button">تصدير CSV</button><button id="refresh" class="secondary" type="button">تحديث الآن ↻</button></div></div>
+<div class="topline"><div><h2>نظرة عامة</h2><div class="muted" id="updated">جارٍ تحميل المؤشرات...</div></div><div class="actions"><button id="export" class="secondary" type="button">تصدير CSV</button><button id="refresh" class="secondary" type="button">تحديث الآن ↻</button></div></div>
 <div class="grid">
 <section class="card"><div class="metric-label">المشاريع والخدمات</div><div class="metric-value" id="services">—</div><div class="metric-foot">الخدمات التي أرسلت قياسات</div></section>
 <section class="card"><div class="metric-label">إجمالي الطلبات</div><div class="metric-value" id="requests">—</div><div class="metric-foot">الطلبات المسجلة في القياسات</div></section>
