@@ -13,9 +13,13 @@ const tokens = normalizeProjectTokens(process.env.PROJECT_TOKENS || '{}');
 const dashboardUsers = normalizeDashboardUsers(process.env.DASHBOARD_USERS || '{}', { username:user, password:pass });
 if (process.env.NODE_ENV === 'production') {
   const configuredTokens = Object.values(tokens);
-  if (user === 'operator' || pass.length < 16 || configuredTokens.length === 0 ||
+  const configuredDashboardUsers = Object.values(dashboardUsers);
+  const legacyCredentialsValid = user !== 'operator' && pass.length >= 16;
+  const dashboardUsersValid = configuredDashboardUsers.length > 0 &&
+    configuredDashboardUsers.every(account => account.password.length >= 16);
+  if ((!legacyCredentialsValid && !dashboardUsersValid) || configuredTokens.length === 0 ||
       configuredTokens.some(project => project.token.length < 24)) {
-    throw new Error('Production startup blocked: configure DASHBOARD_USER, a DASHBOARD_PASSWORD of at least 16 characters, and PROJECT_TOKENS with tokens of at least 24 characters.');
+    throw new Error('Production startup blocked: configure DASHBOARD_USERS with strong passwords (or legacy DASHBOARD_USER/DASHBOARD_PASSWORD) and PROJECT_TOKENS with tokens of at least 24 characters.');
   }
 }
 const databaseTargets = validateDatabaseTargets(process.env.DATABASE_MONITORS || []);
