@@ -8,7 +8,7 @@ test('database target validation rejects unsupported engines and invalid URLs', 
   assert.throws(() => validateDatabaseTargets([{id:'db1',engine:'mongodb',connectionString:'mongodb://localhost/db'}]), /Unsupported/);
   assert.equal(validateDatabaseTargets([{id:'mysql1',engine:'mysql',connectionString:'mysql://u:p@localhost/db'}])[0].engine,'mysql');
   assert.equal(validateDatabaseTargets([{id:'maria1',engine:'mariadb',connectionString:'mysql://u:p@localhost/db'}])[0].engine,'mariadb');
-  assert.throws(() => validateDatabaseTargets([{id:'db1',engine:'postgresql',connectionString:'https://example.com/db'}]), /PostgreSQL/);
+  assert.throws(() => validateDatabaseTargets([{id:'db1',engine:'postgresql',connectionString:'https://example.com/db'}]), /selected database engine/);
   assert.throws(() => validateDatabaseTargets([{id:'db1',engine:'postgresql',connectionString:'postgres://u:p@localhost/db'},{id:'db1',engine:'postgresql',connectionString:'postgres://u:p@localhost/db'}]), /unique/);
 });
 
