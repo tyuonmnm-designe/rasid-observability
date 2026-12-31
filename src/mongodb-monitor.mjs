@@ -36,6 +36,7 @@ export async function collectMongoMetrics(client, options = {}) {
   } catch {}
   const current = numeric(connections.current);
   const available = numeric(connections.available);
+  const activeOperations = numeric(server?.globalLock?.activeClients?.total);
   const maxConnections = current + available;
   const readOps = numeric(readLatency.ops), writeOps = numeric(writeLatency.ops);
   const latencyOps = readOps + writeOps;
@@ -44,17 +45,17 @@ export async function collectMongoMetrics(client, options = {}) {
     status:'healthy',
     checkedAt:new Date().toISOString(),
     connectionMs,
-    databaseSizeBytes:numeric(stats.storageSize),
+    databaseSizeBytes:numeric(stats.storageSize)+numeric(stats.indexSize),
     dataSizeBytes:numeric(stats.dataSize),
     indexSizeBytes:numeric(stats.indexSize),
     tableCount:numeric(stats.collections),
     largestTables:collections.map(item=>({schema:null,name:item.name,sizeBytes:item.sizeBytes,estimatedRows:item.estimatedRows})),
-    activeConnections:current,
+    activeConnections:activeOperations,
     totalConnections:current,
     maxConnections:maxConnections || null,
     connectionUtilizationPercent:maxConnections?Number((current/maxConnections*100).toFixed(2)):null,
     waitingConnections:numeric(queue.total),
-    runningThreads:numeric(server?.globalLock?.activeClients?.total),
+    runningThreads:activeOperations,
     longestActiveQueryMs:null,
     lockCount:numeric(queue.total),
     waitingLocks:numeric(queue.total),
