@@ -97,10 +97,13 @@ const server = http.createServer(async (req, res) => {
     if (!authorized(req)) { res.writeHead(401, {'www-authenticate':'Basic realm="RASID"','cache-control':'no-store'}); return res.end('Authentication required'); }
     if (u.pathname === '/api/events') return send(res, 200, {events});
     if (u.pathname === '/api/databases') return send(res, 200, { databases: databaseMonitor ? databaseMonitor.list() : [] });
-    const databaseMatch = u.pathname.match(/^\/api\/databases\/([a-zA-Z0-9][\w.-]{0,63})$/);
-    if (databaseMatch) {
-      const database = databaseMonitor?.get(databaseMatch[1]);
+    const databasePrefix = '/api/databases/';
+    const databaseId = u.pathname.startsWith(databasePrefix) ? u.pathname.slice(databasePrefix.length) : '';
+    if (databaseId) {
+      if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(databaseId)) return send(res, 404, {error:'DATABASE_NOT_FOUND'});
+      const database = databaseMonitor?.get(databaseId);
       return database ? send(res, 200, database) : send(res, 404, {error:'DATABASE_NOT_FOUND'});
+    }
     }
     if (u.pathname === '/api/summary') {
       const map = new Map();
