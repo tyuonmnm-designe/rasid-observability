@@ -29,7 +29,8 @@ export function validateDatabaseTargets(raw) {
       name: typeof item.name === 'string' && item.name.trim() ? item.name.trim().slice(0, 100) : item.id,
       engine: 'postgresql',
       connectionString: item.connectionString,
-      intervalMs: clampInterval(item.intervalMs)
+      intervalMs: clampInterval(item.intervalMs),
+      slowQueryThresholdMs: Math.min(60000, Math.max(100, Number(item.slowQueryThresholdMs) || 1000))
     });
   });
 }
@@ -40,7 +41,7 @@ const safeError = error => {
   return message.replace(/(postgres(?:ql)?:\/\/)[^\s]+/gi, '$1[redacted]').slice(0, 240);
 };
 
-export async function collectPostgresMetrics(pool) {
+export async function collectPostgresMetrics(pool, options = {}) {
   const client = await pool.connect();
   try {
     const started = performance.now();
@@ -60,8 +61,26 @@ export async function collectPostgresMetrics(pool) {
         FROM pg_locks WHERE pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database())`),
       client.query(`SELECT COALESCE(sum(xact_commit + xact_rollback),0)::bigint AS transactions,
         COALESCE(sum(deadlocks),0)::bigint AS deadlocks
-        FROM pg_stat_database WHERE datname = current_database()`)
+        FROM pg_stat_database WHERE datname = current_database()`),
+      client.query(`SELECT schemaname, relname AS table_name,
+        pg_total_relation_size(format('%I.%I', schemaname, relname)::regclass)::bigint AS total_size_bytes,
+        n_live_tup::bigint AS estimated_rows
+        FROM pg_stat_user_tables
+        ORDER BY pg_total_relation_size(format('%I.%I', schemaname, relname)::regclass) DESC
+        LIMIT 10`)
     ]);
+    const threshold = Math.min(60000, Math.max(100, Number(options.slowQueryThresholdMs) || 1000));
+    let slowQueryStats = null;
+    try {
+      const slow = await client.query(`SELECT count(*) FILTER (WHERE max_exec_time >= $1)::int AS slow_queries,
+        COALESCE(max(max_exec_time),0)::float AS max_query_ms,
+        COALESCE(max(mean_exec_time),0)::float AS max_mean_query_ms
+        FROM pg_stat_statements
+        WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())`, [threshold]);
+      slowQueryStats = slow.rows[0] || null;
+    } catch {
+      // pg_stat_statements is optional and may be unavailable or not granted.
+    }
     const a = activity.rows[0] || {}, l = locks.rows[0] || {};
     const max = numeric(a.max_connections);
     return {
@@ -79,8 +98,13 @@ export async function collectPostgresMetrics(pool) {
       waitingLocks: numeric(l.waiting_locks),
       transactions: numeric(stats.rows[0]?.transactions),
       deadlocks: numeric(stats.rows[0]?.deadlocks),
-      slowQueries: null,
-      slowQueryNote: 'يتطلب سجل pg_stat_statements المفعّل؛ غير مفعل تلقائياً بواسطة راصد.'
+      tableCount: (tables.rows || []).length,
+      largestTables: (tables.rows || []).map(row => ({schema:row.schemaname, name:row.table_name, sizeBytes:numeric(row.total_size_bytes), estimatedRows:numeric(row.estimated_rows)})),
+      slowQueries: slowQueryStats ? numeric(slowQueryStats.slow_queries) : null,
+      slowQueryMaxMs: slowQueryStats ? numeric(slowQueryStats.max_query_ms) : null,
+      slowQueryMaxMeanMs: slowQueryStats ? numeric(slowQueryStats.max_mean_query_ms) : null,
+      slowQueryThresholdMs: threshold,
+      slowQueryNote: slowQueryStats ? null : 'يتطلب تفعيل pg_stat_statements ومنح صلاحية قراءته؛ لم تُجمع نصوص الاستعلامات.'
     };
   } finally {
     client.release();
@@ -98,7 +122,7 @@ export function createDatabaseMonitor(targets, PoolClass) {
   }));
   async function check(entry) {
     try {
-      const metrics = await collectPostgresMetrics(entry.pool);
+      const metrics = await collectPostgresMetrics(entry.pool, entry.config);
       entry.current = metrics;
       if (entry.previousStatus === 'disconnected') {
         entry.history.push({ type: 'recovered', at: metrics.checkedAt });
@@ -122,7 +146,7 @@ export function createDatabaseMonitor(targets, PoolClass) {
       }
     },
     list() {
-      return entries.map(e => ({ id: e.config.id, name: e.config.name, engine: e.config.engine, ...e.current }));
+      return entries.map(e => ({ id: e.config.id, name: e.config.name, engine: e.config.engine, historyCount: e.history.length, ...e.current }));
     },
     async checkNow(id) {
       const entry = entries.find(x => x.config.id === id);
@@ -132,7 +156,7 @@ export function createDatabaseMonitor(targets, PoolClass) {
     },
     get(id) {
       const e = entries.find(x => x.config.id === id);
-      return e ? { id: e.config.id, name: e.config.name, engine: e.config.engine, ...e.current, history: e.history } : null;
+      return e ? { id: e.config.id, name: e.config.name, engine: e.config.engine, historyCount: e.history.length, ...e.current, history: e.history } : null;
     },
     async close() {
       for (const e of entries) { if (e.timer) clearInterval(e.timer); await e.pool.end(); }
