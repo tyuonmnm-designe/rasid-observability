@@ -33,7 +33,8 @@ export function validateDatabaseTargets(raw) {
       intervalMs: clampInterval(item.intervalMs),
       slowQueryThresholdMs: Math.min(60000, Math.max(100, Number(item.slowQueryThresholdMs) || 1000)),
       connectionAlertPercent: Math.min(99, Math.max(50, Number(item.connectionAlertPercent) || 85)),
-      longQueryAlertMs: Math.min(300000, Math.max(1000, Number(item.longQueryAlertMs) || 10000))
+      longQueryAlertMs: Math.min(300000, Math.max(1000, Number(item.longQueryAlertMs) || 10000)),
+      storageGrowthAlertBytesPerHour: Math.min(1e15, Math.max(0, Number(item.storageGrowthAlertBytesPerHour) || 0))
     });
   });
 }
@@ -160,10 +161,24 @@ export function createDatabaseMonitor(targets, PoolClass, historyStore = null, n
     try {
       const metrics = await entry.adapter.collect(entry.pool, entry.config);
       const detected = [];
+      const previousSample = [...entry.history].reverse().find(event => event.type === 'sample' && Number.isFinite(event.metrics?.databaseSizeBytes));
+      if (previousSample) {
+        const elapsedMs = Math.max(1, Date.parse(metrics.checkedAt) - Date.parse(previousSample.at));
+        const delta = metrics.databaseSizeBytes - previousSample.metrics.databaseSizeBytes;
+        metrics.databaseSizeDeltaBytes = delta;
+        metrics.databaseSizeGrowthBytesPerHour = Number((delta * 3600000 / elapsedMs).toFixed(2));
+        metrics.databaseSizeGrowthPercent = previousSample.metrics.databaseSizeBytes > 0
+          ? Number((delta / previousSample.metrics.databaseSizeBytes * 100).toFixed(3)) : null;
+      } else {
+        metrics.databaseSizeDeltaBytes = null;
+        metrics.databaseSizeGrowthBytesPerHour = null;
+        metrics.databaseSizeGrowthPercent = null;
+      }
       if (metrics.connectionUtilizationPercent !== null && metrics.connectionUtilizationPercent >= entry.config.connectionAlertPercent) detected.push({code:'CONNECTIONS_HIGH',message:'استهلاك الاتصالات تجاوز الحد المحدد'});
       if (metrics.waitingLocks > 0) detected.push({code:'LOCK_WAIT',message:'توجد أقفال بانتظار التحرير'});
       if (metrics.slowQueries !== null && metrics.slowQueries > 0) detected.push({code:'SLOW_QUERIES',message:'تم رصد استعلامات بطيئة'});
       if (metrics.longestActiveQueryMs >= entry.config.longQueryAlertMs) detected.push({code:'LONG_RUNNING_QUERY',message:'يوجد استعلام نشط تجاوز الزمن المحدد'});
+      if (entry.config.storageGrowthAlertBytesPerHour > 0 && metrics.databaseSizeGrowthBytesPerHour !== null && metrics.databaseSizeGrowthBytesPerHour >= entry.config.storageGrowthAlertBytesPerHour) detected.push({code:'STORAGE_GROWTH_HIGH',message:'معدل نمو مساحة قاعدة البيانات تجاوز الحد المحدد'});
       const nextCodes = new Set(detected.map(x=>x.code));
       for (const alert of detected) {
         if (!entry.activeAlerts.has(alert.code)) await record(entry,{type:'alert',code:alert.code,message:alert.message,at:metrics.checkedAt});
