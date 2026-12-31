@@ -28,7 +28,7 @@ export function validateDatabaseTargets(raw) {
     return Object.freeze({
       id: item.id,
       name: typeof item.name === 'string' && item.name.trim() ? item.name.trim().slice(0, 100) : item.id,
-      engine: 'postgresql',
+      engine: item.engine,
       connectionString: item.connectionString,
       intervalMs: clampInterval(item.intervalMs),
       slowQueryThresholdMs: Math.min(60000, Math.max(100, Number(item.slowQueryThresholdMs) || 1000)),
