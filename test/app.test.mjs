@@ -100,6 +100,8 @@ test('authenticated dashboard renders monitoring sections and controls', async (
   assert.equal(r.status, 200);
   const page = await r.text();
   assert.match(page, /المشاريع والخدمات المراقبة/);
+  assert.match(page, /قواعد البيانات/);
+  assert.match(page, /databaseCards/);
   assert.match(page, /آخر الأحداث/);
   assert.match(page, /id="filter"/);
   assert.match(page, /id="refresh"/);
@@ -182,4 +184,15 @@ test('summary calculates latency observations and availability samples', async (
   assert.equal(p.latencyP95Ms,50);
   assert.equal(p.availabilityCount,3);
   assert.ok(Math.abs(p.availabilityPercent-(200/3)) < 1e-9);
+});
+
+test('database monitoring API is protected and returns an empty list when unconfigured', async () => {
+  const denied = await fetch(base + '/api/databases');
+  assert.equal(denied.status, 401);
+  const auth = 'Basic ' + Buffer.from(user + ':' + password).toString('base64');
+  const list = await fetch(base + '/api/databases', {headers:{authorization:auth}});
+  assert.equal(list.status, 200);
+  assert.deepEqual((await list.json()).databases, []);
+  const missing = await fetch(base + '/api/databases/unknown', {headers:{authorization:auth}});
+  assert.equal(missing.status, 404);
 });
