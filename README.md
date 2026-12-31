@@ -10,13 +10,7 @@
 4. عند إنشاء Codespace ينفذ الإعداد الأولي تلقائياً ويولد حساب مالك ورمز مشروع عشوائيين داخل ملف `.env` محلي مستثنى من Git. عند بدء البيئة يبدأ الخادم تلقائياً ويُحوّل المنفذ 4100 للمتصفح.
 5. لعرض بيانات الدخول في Terminal نفّذ `npm run credentials` (لا تشاركها مع أحد). إذا كنت تشغل بيئة يدوياً خارج Codespaces، استخدم `npm run setup:demo` مرة واحدة ثم `npm start`.
 
-```bash
-npm install
-export NODE_ENV=production
-npm run setup:demo
-npm run credentials
-npm start
-```
+للتشغيل اليدوي خارج Codespaces: نفّذ `npm install` ثم `npm run setup:demo` ثم `npm start`. اعرض بيانات الدخول عبر `npm run credentials`.
 
 6. افتح تبويب **Ports** أسفل واجهة Codespaces. سيظهر المنفذ **4100** بعد بدء الخادم.
 7. اضغط رابط **Forwarded Address** لفتح لوحة راصد. سجّل الدخول ببيانات `npm run credentials`.
