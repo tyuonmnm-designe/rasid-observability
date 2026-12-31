@@ -1,4 +1,4 @@
-const PROJECT_ID = /^[a-zA-Z0-9][\\w.-]{0,63}$/;
+const PROJECT_ID = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/;
 
 export function createRasidClient(options = {}) {
   const {
