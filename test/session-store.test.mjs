@@ -1,0 +1,6 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createSessionStore} from '../src/session-store.mjs';
+test('sessions use opaque HttpOnly SameSite cookies and resolve the stored user',()=>{const store=createSessionStore({secure:true,now:()=>1000});const user={username:'viewer',organizationId:'org-a',role:'viewer'};const session=store.create(user);assert.match(session.cookie,/HttpOnly/);assert.match(session.cookie,/SameSite=Strict/);assert.match(session.cookie,/Secure/);assert.equal(store.read('other=x; '+session.cookie.split(';')[0]),user);assert.equal(store.size(),1);});
+test('sessions can be revoked and clear cookie is expired',()=>{const store=createSessionStore({secure:false});const session=store.create({username:'admin'});const header=session.cookie.split(';')[0];assert.equal(store.revoke(header),true);assert.equal(store.read(header),null);assert.match(store.clearCookie(),/Max-Age=0/);assert.doesNotMatch(store.clearCookie(),/Secure/);});
+test('sessions expire automatically',()=>{let now=100;const store=createSessionStore({ttlMs:500,now:()=>now,secure:false});const session=store.create({username:'short-lived'});const header=session.cookie.split(';')[0];assert.equal(store.read(header).username,'short-lived');now=600;assert.equal(store.read(header),null);assert.equal(store.size(),0);});
