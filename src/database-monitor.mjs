@@ -124,6 +124,12 @@ export function createDatabaseMonitor(targets, PoolClass) {
     list() {
       return entries.map(e => ({ id: e.config.id, name: e.config.name, engine: e.config.engine, ...e.current }));
     },
+    async checkNow(id) {
+      const entry = entries.find(x => x.config.id === id);
+      if (!entry) return null;
+      await check(entry);
+      return this.get(id);
+    },
     get(id) {
       const e = entries.find(x => x.config.id === id);
       return e ? { id: e.config.id, name: e.config.name, engine: e.config.engine, ...e.current, history: e.history } : null;
