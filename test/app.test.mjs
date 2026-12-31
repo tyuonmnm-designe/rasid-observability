@@ -71,8 +71,8 @@ test('production refuses to start without secure credentials and project tokens'
 
 test('dashboard requires authentication', async () => {
   const r = await fetch(base + '/');
-  assert.equal(r.status, 401);
-  assert.match(r.headers.get('www-authenticate') || '', /Basic/);
+  assert.equal(r.status, 302);
+  assert.equal(r.headers.get('location'), '/login');
 });
 
 test('ingest rejects missing project token', async () => {
@@ -327,4 +327,13 @@ test('login throttles repeated attempts',async()=>{
 test('login rejects cross-site requests before credential processing',async()=>{
  const response=await fetch(base+'/api/auth/login',{method:'POST',headers:{'content-type':'application/json',origin:'https://'+new URL(base).host,'sec-fetch-site':'same-origin',origin:'https://attacker.example','sec-fetch-site':'cross-site'},body:JSON.stringify({username:'tenant_viewer',password:'tenant-viewer-password-long'})});
  assert.equal(response.status,403);
+});
+
+test('browser login page and its assets are available without a session',async()=>{
+ const page=await fetch(base+'/login');assert.equal(page.status,200);assert.match(page.headers.get('content-security-policy')||'',/default-src 'self'/);assert.match(await page.text(),/loginForm/);
+ const css=await fetch(base+'/login.css');assert.equal(css.status,200);assert.match(css.headers.get('content-type')||'',/text\/css/);
+ const js=await fetch(base+'/login.js');assert.equal(js.status,200);assert.match(await js.text(),/api\/auth\/login/);
+});
+test('dashboard API returns JSON 401 without triggering browser Basic Auth prompt',async()=>{
+ const response=await fetch(base+'/api/summary');assert.equal(response.status,401);assert.equal(response.headers.get('www-authenticate'),null);
 });
