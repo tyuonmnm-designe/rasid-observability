@@ -155,3 +155,31 @@ test('ingest rejects oversized metric labels and invalid timestamps', async () =
     assert.equal(r.status, 422);
   }
 });
+
+
+test('summary calculates latency observations and availability samples', async () => {
+  const auth = 'Basic ' + Buffer.from(user + ':' + password).toString('base64');
+  const metrics = [
+    {projectId:'demo-app',service:'metrics-api',type:'histogram',name:'http.duration',value:10},
+    {projectId:'demo-app',service:'metrics-api',type:'histogram',name:'http.duration',value:20},
+    {projectId:'demo-app',service:'metrics-api',type:'histogram',name:'http.duration',value:30},
+    {projectId:'demo-app',service:'metrics-api',type:'histogram',name:'http.duration',value:40},
+    {projectId:'demo-app',service:'metrics-api',type:'histogram',name:'http.duration',value:50},
+    {projectId:'demo-app',service:'metrics-api',type:'availability',name:'service.up',value:1},
+    {projectId:'demo-app',service:'metrics-api',type:'availability',name:'service.up',value:1},
+    {projectId:'demo-app',service:'metrics-api',type:'availability',name:'service.up',value:0}
+  ];
+  const ing = await fetch(base + '/api/ingest', {
+    method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token},
+    body:JSON.stringify({metrics})
+  });
+  assert.equal(ing.status,202);
+  const r=await fetch(base+'/api/summary',{headers:{authorization:auth}});
+  const data=await r.json();
+  const p=data.projects.find(x=>x.service==='metrics-api');
+  assert.equal(p.latencyCount,5);
+  assert.equal(p.latencyAvgMs,30);
+  assert.equal(p.latencyP95Ms,50);
+  assert.equal(p.availabilityCount,3);
+  assert.equal(p.availabilityPercent,200/3);
+});
