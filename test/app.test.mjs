@@ -299,10 +299,27 @@ test('dashboard session login, identity, and logout lifecycle',async()=>{
  const cookie=login.headers.get('set-cookie');assert.match(cookie,/HttpOnly/);assert.match(cookie,/SameSite=Strict/);
  const me=await fetch(base+'/api/auth/me',{headers:{cookie}});assert.equal(me.status,200);assert.equal((await me.json()).user.username,'tenant_viewer');
  const summary=await fetch(base+'/api/summary',{headers:{cookie}});assert.equal(summary.status,200);
- const logout=await fetch(base+'/api/auth/logout',{method:'POST',headers:{cookie}});assert.equal(logout.status,200);
+ const logout=await fetch(base+'/api/auth/logout',{method:'POST',headers:{cookie,origin:base,'sec-fetch-site':'same-origin'}});assert.equal(logout.status,200);
  const denied=await fetch(base+'/api/auth/me',{headers:{cookie}});assert.equal(denied.status,401);
 });
 test('dashboard session login rejects invalid credentials',async()=>{
  const response=await fetch(base+'/api/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username:'tenant_viewer',password:'wrong-password'})});
  assert.equal(response.status,401);
+});
+
+
+test('logout-all revokes every active session for the current user',async()=>{
+ const login=()=>fetch(base+'/api/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username:'tenant_viewer',password:'tenant-viewer-password-long'})});
+ const first=await login(),second=await login();const cookie1=first.headers.get('set-cookie'),cookie2=second.headers.get('set-cookie');
+ const response=await fetch(base+'/api/auth/logout-all',{method:'POST',headers:{cookie:cookie1,origin:base,'sec-fetch-site':'same-origin'}});assert.equal(response.status,200);
+ assert.equal((await fetch(base+'/api/auth/me',{headers:{cookie:cookie1}})).status,401);
+ assert.equal((await fetch(base+'/api/auth/me',{headers:{cookie:cookie2}})).status,401);
+});
+test('session logout rejects cross-site requests',async()=>{
+ const login=await fetch(base+'/api/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username:'tenant_viewer',password:'tenant-viewer-password-long'})});
+ const response=await fetch(base+'/api/auth/logout',{method:'POST',headers:{cookie:login.headers.get('set-cookie'),origin:'https://attacker.example','sec-fetch-site':'cross-site'}});assert.equal(response.status,403);
+});
+test('login throttles repeated attempts',async()=>{
+ const attempts=[];for(let i=0;i<7;i++)attempts.push(await fetch(base+'/api/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username:'rate_test_user',password:'incorrect-password'})}));
+ assert.equal(attempts[5].status,429);assert.match(attempts[5].headers.get('retry-after')||'',/^\d+$/);
 });
