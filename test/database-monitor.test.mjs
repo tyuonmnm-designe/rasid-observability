@@ -185,7 +185,7 @@ test('MongoDB adapter collects storage, connection, collection and operation met
 test('database monitor redacts MySQL and MongoDB credentials from connection errors', async () => {
   for (const [engine,uri] of [['mysql','mysql://user:secret@db/app'],['mongodb','mongodb+srv://user:secret@db.example/app']]) {
     class BrokenPool { async connect(){throw new Error('connect failed '+uri)} async end(){} async close(){} }
-    const adapters={[engine]:{createPool:()=>new BrokenPool(),collect:async()=>({status:'healthy'})}};
+    const adapters={[engine]:{createPool:()=>new BrokenPool(),collect:async()=>{throw new Error('connect failed '+uri)}}};
     const target=validateDatabaseTargets([{id:'broken',engine,connectionString:uri}]);
     const monitor=createDatabaseMonitor(target,adapters);
     await monitor.start();
