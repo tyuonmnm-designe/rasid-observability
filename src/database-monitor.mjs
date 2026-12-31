@@ -15,14 +15,15 @@ export function validateDatabaseTargets(raw) {
       throw new Error('Each database monitor requires a unique valid id');
     }
     seen.add(item.id);
-    if (!['postgresql'].includes(item.engine)) throw new Error('Only postgresql is enabled in this release');
+    if (!['postgresql','mysql','mariadb'].includes(item.engine)) throw new Error('Unsupported database engine');
     if (typeof item.connectionString !== 'string' || item.connectionString.length > 4096) {
       throw new Error('A valid server-side connectionString is required');
     }
     let parsed;
     try { parsed = new URL(item.connectionString); } catch { throw new Error('Invalid database connection URL'); }
-    if (!['postgres:', 'postgresql:'].includes(parsed.protocol) || !parsed.hostname || !parsed.pathname || parsed.pathname === '/') {
-      throw new Error('Connection URL must target a PostgreSQL database');
+    const allowedProtocols = item.engine === 'postgresql' ? ['postgres:','postgresql:'] : item.engine === 'mariadb' ? ['mariadb:','mysql:'] : ['mysql:'];
+    if (!allowedProtocols.includes(parsed.protocol) || !parsed.hostname || !parsed.pathname || parsed.pathname === '/') {
+      throw new Error('Connection URL does not match the selected database engine');
     }
     return Object.freeze({
       id: item.id,
