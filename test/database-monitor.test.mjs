@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateDatabaseTargets, collectPostgresMetrics, createDatabaseMonitor, createDatabaseWebhookNotifier } from '../src/database-monitor.mjs';
 import { createMysqlAdapter } from '../src/mysql-monitor.mjs';
+import { createMongoAdapter } from '../src/mongodb-monitor.mjs';
 
 test('database target validation rejects unsupported engines and invalid URLs', () => {
   assert.throws(() => validateDatabaseTargets('[]x'));
-  assert.throws(() => validateDatabaseTargets([{id:'db1',engine:'mongodb',connectionString:'mongodb://localhost/db'}]), /Unsupported/);
+  assert.equal(validateDatabaseTargets([{id:'mongo1',engine:'mongodb',connectionString:'mongodb://localhost/db'}])[0].engine,'mongodb');
   assert.equal(validateDatabaseTargets([{id:'mysql1',engine:'mysql',connectionString:'mysql://u:p@localhost/db'}])[0].engine,'mysql');
   assert.equal(validateDatabaseTargets([{id:'maria1',engine:'mariadb',connectionString:'mysql://u:p@localhost/db'}])[0].engine,'mariadb');
   assert.throws(() => validateDatabaseTargets([{id:'db1',engine:'postgresql',connectionString:'https://example.com/db'}]), /selected database engine/);
@@ -153,4 +154,29 @@ test('MySQL adapter collects connection, storage, table, lock and slow query met
   assert.equal(metrics.deadlocks,1);
   assert.ok(sql.length>=8);
   await pool.end();
+});
+
+test('MongoDB adapter collects storage, connection, collection and operation metrics', async () => {
+  const commands=[];
+  const database={
+    async command(command){commands.push(command);if(command.ping)return {ok:1};if(command.dbStats)return {storageSize:4096,dataSize:2048,indexSize:512,collections:3};if(command.collStats)return {storageSize:100,totalIndexSize:20,count:5};return {};},
+    collection(){return {countDocuments:async()=>7};},
+    listCollections(){return {toArray:async()=>[{name:'orders'},{name:'users'}]};}
+  };
+  const admin={command:async()=>({connections:{current:8,available:92},globalLock:{currentQueue:{total:1},activeClients:{total:3}},opLatencies:{reads:{ops:10,latency:5000},writes:{ops:5,latency:3000}},transactions:{total:9}})};
+  const client={connect:async()=>{},db:name=>name==='admin'?admin:database,close:async()=>{}};
+  class FakeMongoClient { constructor(){return client;} }
+  const adapter=createMongoAdapter(FakeMongoClient);
+  const pool=adapter.createPool({connectionString:'mongodb://user:secret@localhost/app'});
+  const metrics=await adapter.collect(pool,{slowQueryThresholdMs:500});
+  assert.equal(metrics.status,'healthy');
+  assert.equal(metrics.databaseSizeBytes,4608);
+  assert.equal(metrics.tableCount,3);
+  assert.equal(metrics.totalConnections,8);
+  assert.equal(metrics.maxConnections,100);
+  assert.equal(metrics.waitingLocks,1);
+  assert.equal(metrics.slowQueries,7);
+  assert.equal(metrics.averageOperationLatencyMs,0.533);
+  assert.equal(metrics.largestTables[0].name,'orders');
+  await pool.close();
 });
