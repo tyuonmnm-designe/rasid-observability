@@ -50,7 +50,7 @@ export async function collectMongoMetrics(client, options = {}) {
     indexSizeBytes:numeric(stats.indexSize),
     tableCount:numeric(stats.collections),
     largestTables:collections.map(item=>({schema:null,name:item.name,sizeBytes:item.sizeBytes,estimatedRows:item.estimatedRows})),
-    activeConnections:activeOperations,
+    activeConnections:current,
     totalConnections:current,
     maxConnections:maxConnections || null,
     connectionUtilizationPercent:maxConnections?Number((current/maxConnections*100).toFixed(2)):null,
