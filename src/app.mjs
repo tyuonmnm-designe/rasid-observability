@@ -1,5 +1,6 @@
 import http from 'node:http';
 import { normalizeProjectTokens, authenticateProjectToken } from './project-auth.mjs';
+import { normalizeDashboardUsers, authenticateDashboardUser, hasPermission, scopeToUserOrganization } from './rbac.mjs';
 import { validateDatabaseTargets, createDatabaseMonitor, createDatabaseWebhookNotifier, collectPostgresMetrics } from './database-monitor.mjs';
 import { createMysqlAdapter } from './mysql-monitor.mjs';
 import { createMongoAdapter } from './mongodb-monitor.mjs';
@@ -9,6 +10,7 @@ const port = Number(process.env.PORT || 4100);
 const user = process.env.DASHBOARD_USER || 'operator';
 const pass = process.env.DASHBOARD_PASSWORD || '';
 const tokens = normalizeProjectTokens(process.env.PROJECT_TOKENS || '{}');
+const dashboardUsers = normalizeDashboardUsers(process.env.DASHBOARD_USERS || '{}', { username:user, password:pass });
 if (process.env.NODE_ENV === 'production') {
   const configuredTokens = Object.values(tokens);
   if (user === 'operator' || pass.length < 16 || configuredTokens.length === 0 ||
@@ -75,13 +77,7 @@ function send(res, status, obj) {
   res.end(JSON.stringify(obj));
 }
 function authorized(req) {
-  if (!user || !pass) return process.env.NODE_ENV !== 'production';
-  const h = req.headers.authorization || '';
-  if (!h.startsWith('Basic ')) return false;
-  let raw;
-  try { raw = Buffer.from(h.slice(6), 'base64').toString(); } catch { return false; }
-  const i = raw.indexOf(':');
-  return i > 0 && raw.slice(0, i) === user && raw.slice(i + 1) === pass;
+  return authenticateDashboardUser(req.headers.authorization || '', dashboardUsers);
 }
 function ingestAuth(req) {
   return authenticateProjectToken(req.headers.authorization || '', tokens);
@@ -158,17 +154,20 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, {events:events.filter(e => e.projectId === project.projectId && e.organizationId === project.organizationId)});
   }
   if (req.method === 'GET' && u.pathname.startsWith('/api/')) {
-    if (!authorized(req)) { res.writeHead(401, {'www-authenticate':'Basic realm="RASID"','cache-control':'no-store'}); return res.end('Authentication required'); }
-    if (u.pathname === '/api/events') return send(res, 200, {events});
-    if (u.pathname === '/api/databases') return send(res, 200, { databases: databaseMonitor ? databaseMonitor.list() : [] });
+    const dashboardUser = authorized(req);
+    if (!dashboardUser) { res.writeHead(401, {'www-authenticate':'Basic realm="RASID"','cache-control':'no-store'}); return res.end('Authentication required'); }
+    if (!hasPermission(dashboardUser,'monitoring.read')) return send(res,403,{error:'FORBIDDEN'});
+    if (u.pathname === '/api/events') return send(res, 200, {events:scopeToUserOrganization(dashboardUser,events)});
+    if (u.pathname === '/api/databases') { if (!hasPermission(dashboardUser,'databases.read')) return send(res,403,{error:'FORBIDDEN'}); return send(res, 200, { databases: scopeToUserOrganization(dashboardUser,databaseMonitor ? databaseMonitor.list() : []) }); }
     const databasePrefix = '/api/databases/';
     const databaseId = u.pathname.startsWith(databasePrefix) ? u.pathname.slice(databasePrefix.length) : '';
     if (databaseId) {
       if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(databaseId)) return send(res, 404, {error:'DATABASE_NOT_FOUND'});
+      if (!hasPermission(dashboardUser,'databases.read')) return send(res,403,{error:'FORBIDDEN'});
       const database = databaseMonitor?.get(databaseId);
-      return database ? send(res, 200, database) : send(res, 404, {error:'DATABASE_NOT_FOUND'});
+      return database && scopeToUserOrganization(dashboardUser,[database]).length ? send(res, 200, database) : send(res, 404, {error:'DATABASE_NOT_FOUND'});
     }
-    if (u.pathname === '/api/summary') return send(res, 200, buildSummary(points));
+    if (u.pathname === '/api/summary') return send(res, 200, buildSummary(scopeToUserOrganization(dashboardUser,points)));
     return send(res, 404, {error:'NOT_FOUND'});
   }
   if (req.method === 'GET' && (u.pathname === '/' || u.pathname === '/index.html')) {
