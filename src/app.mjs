@@ -2,6 +2,7 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import { validateDatabaseTargets, createDatabaseMonitor, createDatabaseWebhookNotifier, collectPostgresMetrics } from './database-monitor.mjs';
 import { createMysqlAdapter } from './mysql-monitor.mjs';
+import { createMongoAdapter } from './mongodb-monitor.mjs';
 import { createDatabaseHistoryStore } from './database-history-store.mjs';
 
 const port = Number(process.env.PORT || 4100);
@@ -31,6 +32,10 @@ if (databaseTargets.length) {
     const adapter = createMysqlAdapter(mysql2.createPool);
     adapters.mysql = adapter;
     adapters.mariadb = adapter;
+  }
+  if (databaseTargets.some(target => target.engine === 'mongodb')) {
+    const mongodb = await import('mongodb');
+    adapters.mongodb = createMongoAdapter(mongodb.MongoClient);
   }
   const historyStore = createDatabaseHistoryStore(process.env.DATABASE_HISTORY_FILE || './data/database-history.json');
   const notifier = process.env.DATABASE_ALERT_WEBHOOK_URL ? createDatabaseWebhookNotifier(process.env.DATABASE_ALERT_WEBHOOK_URL) : null;
