@@ -86,6 +86,31 @@ function authorized(req) {
 function ingestAuth(req) {
   return authenticateProjectToken(req.headers.authorization || '', tokens);
 }
+function buildSummary(sourcePoints) {
+      const map = new Map();
+      for (const p of sourcePoints) {
+        const k = p.organizationId + ':' + p.projectId + ':' + p.service;
+        const o = map.get(k) || {organizationId:p.organizationId,projectId:p.projectId,service:p.service,requests:0,errors:0,lastSeen:0,latencySamples:[],availabilitySamples:[]};
+        if (p.type === 'counter') o.requests += p.value;
+        if (p.type === 'error') o.errors += p.value;
+        // histogram values are individual latency observations in milliseconds.
+        if (p.type === 'histogram' && p.value >= 0) o.latencySamples.push(p.value);
+        // availability samples use 1 = up and 0 = down.
+        if (p.type === 'availability' && (p.value === 0 || p.value === 1)) o.availabilitySamples.push(p.value);
+        o.lastSeen = Math.max(o.lastSeen, p.timestamp); map.set(k, o);
+      }
+      const projects = [...map.values()].map(p => {
+        const latency = p.latencySamples.sort((a,b)=>a-b);
+        const count = latency.length;
+        const p95 = count ? latency[Math.max(0,Math.ceil(count*0.95)-1)] : null;
+        const availabilityCount = p.availabilitySamples.length;
+        const availabilityPercent = availabilityCount ? p.availabilitySamples.reduce((a,v)=>a+v,0)/availabilityCount*100 : null;
+        const {latencySamples,availabilitySamples,...base} = p;
+        return {...base,latencyCount:count,latencyAvgMs:count?latency.reduce((a,v)=>a+v,0)/count:null,latencyP95Ms:p95,availabilityCount,availabilityPercent,status:Date.now()-p.lastSeen>120000?'stale':'healthy'};
+      });
+  return {totals:{services:projects.length,requests:projects.reduce((a,p)=>a+p.requests,0),errors:projects.reduce((a,p)=>a+p.errors,0),healthy:projects.filter(p=>p.status==='healthy').length,stale:projects.filter(p=>p.status==='stale').length},projects};
+}
+
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://localhost');
   if (req.method === 'GET' && u.pathname === '/api/health') return send(res, 200, {status:'ok',service:'rasid-observability',version:'0.3.0'});
@@ -114,6 +139,14 @@ const server = http.createServer(async (req, res) => {
     if (events.length > 200) events.length = 200;
     return send(res, 202, {accepted:batch.length});
   }
+  if (req.method === 'GET' && (u.pathname === '/api/project/summary' || u.pathname === '/api/project/events')) {
+    const project = ingestAuth(req);
+    if (!project) return send(res, 401, {error:'UNAUTHORIZED_PROJECT'});
+    if (u.pathname === '/api/project/summary') {
+      return send(res, 200, buildSummary(points.filter(p => p.projectId === project.projectId && p.organizationId === project.organizationId)));
+    }
+    return send(res, 200, {events:events.filter(e => e.projectId === project.projectId && e.organizationId === project.organizationId)});
+  }
   if (req.method === 'GET' && u.pathname.startsWith('/api/')) {
     if (!authorized(req)) { res.writeHead(401, {'www-authenticate':'Basic realm="RASID"','cache-control':'no-store'}); return res.end('Authentication required'); }
     if (u.pathname === '/api/events') return send(res, 200, {events});
@@ -125,30 +158,7 @@ const server = http.createServer(async (req, res) => {
       const database = databaseMonitor?.get(databaseId);
       return database ? send(res, 200, database) : send(res, 404, {error:'DATABASE_NOT_FOUND'});
     }
-    if (u.pathname === '/api/summary') {
-      const map = new Map();
-      for (const p of points) {
-        const k = p.organizationId + ':' + p.projectId + ':' + p.service;
-        const o = map.get(k) || {organizationId:p.organizationId,projectId:p.projectId,service:p.service,requests:0,errors:0,lastSeen:0,latencySamples:[],availabilitySamples:[]};
-        if (p.type === 'counter') o.requests += p.value;
-        if (p.type === 'error') o.errors += p.value;
-        // histogram values are individual latency observations in milliseconds.
-        if (p.type === 'histogram' && p.value >= 0) o.latencySamples.push(p.value);
-        // availability samples use 1 = up and 0 = down.
-        if (p.type === 'availability' && (p.value === 0 || p.value === 1)) o.availabilitySamples.push(p.value);
-        o.lastSeen = Math.max(o.lastSeen, p.timestamp); map.set(k, o);
-      }
-      const projects = [...map.values()].map(p => {
-        const latency = p.latencySamples.sort((a,b)=>a-b);
-        const count = latency.length;
-        const p95 = count ? latency[Math.max(0,Math.ceil(count*0.95)-1)] : null;
-        const availabilityCount = p.availabilitySamples.length;
-        const availabilityPercent = availabilityCount ? p.availabilitySamples.reduce((a,v)=>a+v,0)/availabilityCount*100 : null;
-        const {latencySamples,availabilitySamples,...base} = p;
-        return {...base,latencyCount:count,latencyAvgMs:count?latency.reduce((a,v)=>a+v,0)/count:null,latencyP95Ms:p95,availabilityCount,availabilityPercent,status:Date.now()-p.lastSeen>120000?'stale':'healthy'};
-      });
-      return send(res, 200, {totals:{services:projects.length,requests:projects.reduce((a,p)=>a+p.requests,0),errors:projects.reduce((a,p)=>a+p.errors,0),healthy:projects.filter(p=>p.status==='healthy').length,stale:projects.filter(p=>p.status==='stale').length},projects});
-    }
+    if (u.pathname === '/api/summary') return send(res, 200, buildSummary(points));
     return send(res, 404, {error:'NOT_FOUND'});
   }
   if (req.method === 'GET' && (u.pathname === '/' || u.pathname === '/index.html')) {
