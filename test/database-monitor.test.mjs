@@ -6,6 +6,7 @@ import { createMongoAdapter } from '../src/mongodb-monitor.mjs';
 
 test('database target validation rejects unsupported engines and invalid URLs', () => {
   assert.throws(() => validateDatabaseTargets('[]x'));
+  assert.throws(() => validateDatabaseTargets([{id:12,engine:'postgresql',connectionString:'postgres://u:p@localhost/db'}]), /unique valid id/);
   assert.equal(validateDatabaseTargets([{id:'mongo1',engine:'mongodb',connectionString:'mongodb://localhost/db'}])[0].engine,'mongodb');
   assert.equal(validateDatabaseTargets([{id:'mysql1',engine:'mysql',connectionString:'mysql://u:p@localhost/db'}])[0].engine,'mysql');
   assert.equal(validateDatabaseTargets([{id:'maria1',engine:'mariadb',connectionString:'mysql://u:p@localhost/db'}])[0].engine,'mariadb');
@@ -179,4 +180,17 @@ test('MongoDB adapter collects storage, connection, collection and operation met
   assert.equal(metrics.averageOperationLatencyMs,0.533);
   assert.equal(metrics.largestTables[0].name,'orders');
   await pool.close();
+});
+
+test('database monitor redacts MySQL and MongoDB credentials from connection errors', async () => {
+  for (const [engine,uri] of [['mysql','mysql://user:secret@db/app'],['mongodb','mongodb+srv://user:secret@db.example/app']]) {
+    class BrokenPool { async connect(){throw new Error('connect failed '+uri)} async end(){} async close(){} }
+    const adapters={[engine]:{createPool:()=>new BrokenPool(),collect:async()=>({status:'healthy'})}};
+    const target=validateDatabaseTargets([{id:'broken',engine,connectionString:uri}]);
+    const monitor=createDatabaseMonitor(target,adapters);
+    await monitor.start();
+    assert.equal(monitor.get('broken').status,'disconnected');
+    assert.doesNotMatch(monitor.get('broken').error,/secret/);
+    await monitor.close();
+  }
 });
