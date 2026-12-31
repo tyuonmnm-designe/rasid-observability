@@ -8,9 +8,9 @@ export function createRasidClient(options = {}) {
   } = options;
   let target;
   try { target = new URL(endpoint); } catch { throw new Error('A valid RASID endpoint is required'); }
-  if (!['http:','https:'].includes(target.protocol) || !projectToken || projectToken.length < 24 ||
-      !PROJECT_ID.test(projectId || '') || typeof service !== 'string' || !service.trim() || service.length > 128 ||
-      typeof fetchImpl !== 'function') throw new Error('Invalid RASID client configuration');
+  if (!['http:','https:'].includes(target.protocol) || typeof projectToken !== 'string' || projectToken.length < 24 ||
+      typeof projectId !== 'string' || !PROJECT_ID.test(projectId) || typeof service !== 'string' || !service.trim() || service.length > 128 ||
+      typeof fetchImpl !== 'function' || typeof onError !== 'function') throw new Error('Invalid RASID client configuration');
   if (!Number.isInteger(maxBatchSize) || maxBatchSize < 1 || maxBatchSize > 100 ||
       !Number.isFinite(flushIntervalMs) || flushIntervalMs < 1000) throw new Error('Invalid RASID client limits');
   target.pathname = '/api/ingest';
