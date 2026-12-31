@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateDatabaseTargets, collectPostgresMetrics, createDatabaseMonitor, createDatabaseWebhookNotifier } from '../src/database-monitor.mjs';
+import { createMysqlAdapter } from '../src/mysql-monitor.mjs';
 
 test('database target validation rejects unsupported engines and invalid URLs', () => {
   assert.throws(() => validateDatabaseTargets('[]x'));
-  assert.throws(() => validateDatabaseTargets([{id:'db1',engine:'mysql',connectionString:'mysql://u:p@localhost/db'}]), /Only postgresql/);
+  assert.throws(() => validateDatabaseTargets([{id:'db1',engine:'mongodb',connectionString:'mongodb://localhost/db'}]), /Unsupported/);
+  assert.equal(validateDatabaseTargets([{id:'mysql1',engine:'mysql',connectionString:'mysql://u:p@localhost/db'}])[0].engine,'mysql');
+  assert.equal(validateDatabaseTargets([{id:'maria1',engine:'mariadb',connectionString:'mariadb://u:p@localhost/db'}])[0].engine,'mariadb');
   assert.throws(() => validateDatabaseTargets([{id:'db1',engine:'postgresql',connectionString:'https://example.com/db'}]), /PostgreSQL/);
   assert.throws(() => validateDatabaseTargets([{id:'db1',engine:'postgresql',connectionString:'postgres://u:p@localhost/db'},{id:'db1',engine:'postgresql',connectionString:'postgres://u:p@localhost/db'}]), /unique/);
 });
@@ -108,4 +111,46 @@ test('database alert webhook requires HTTPS and sends sanitized event payload', 
   assert.equal(sent.options.method,'POST');
   assert.equal(JSON.parse(sent.options.body).databaseId,'primary');
   assert.equal(JSON.parse(sent.options.body).source,'RASID Observability');
+});
+
+test('MySQL adapter collects connection, storage, table, lock and slow query metrics', async () => {
+  const sql=[];
+  const adapter=createMysqlAdapter(()=>({
+    async getConnection(){return {
+      async query(statement,params){
+        sql.push(statement);
+        if(statement==='SELECT 1')return [[{ok:1}],[]];
+        if(statement.includes('information_schema.tables')&&statement.includes('COUNT(*) AS table_count'))return [[{database_size_bytes:4096,table_count:2}],[]];
+        if(statement.includes('SHOW GLOBAL STATUS'))return [[
+          {Variable_name:'Threads_connected',Value:'8'},
+          {Variable_name:'Threads_running',Value:'2'},
+          {Variable_name:'Slow_queries',Value:'4'},
+          {Variable_name:'Innodb_deadlocks',Value:'1'},
+          {Variable_name:'Com_commit',Value:'20'},
+          {Variable_name:'Com_rollback',Value:'2'}
+        ],[]];
+        if(statement.includes('SHOW GLOBAL VARIABLES'))return [[{Variable_name:'max_connections',Value:'100'}],[]];
+        if(statement.includes('information_schema.PROCESSLIST'))return [[{active_connections:3,longest_active_query_ms:4500}],[]];
+        if(statement.includes('LIMIT 10'))return [[{table_name:'orders',total_size_bytes:2048,estimated_rows:50}],[]];
+        if(statement.includes('data_lock_waits'))return [[{waiting_locks:1}],[]];
+        if(statement.includes('events_statements_summary_by_digest'))return [[{slow_queries:2,max_query_ms:3000,max_mean_query_ms:900}],[]];
+        return [[],[]];
+      },
+      release(){}
+    }},
+    async end(){}
+  }));
+  const pool=adapter.createPool({connectionString:'mysql://user:secret@db/app'});
+  const metrics=await adapter.collect(pool,{slowQueryThresholdMs:500});
+  assert.equal(metrics.status,'healthy');
+  assert.equal(metrics.databaseSizeBytes,4096);
+  assert.equal(metrics.tableCount,2);
+  assert.equal(metrics.activeConnections,3);
+  assert.equal(metrics.totalConnections,8);
+  assert.equal(metrics.connectionUtilizationPercent,8);
+  assert.equal(metrics.waitingLocks,1);
+  assert.equal(metrics.slowQueries,2);
+  assert.equal(metrics.deadlocks,1);
+  assert.ok(sql.length>=8);
+  await pool.end();
 });
