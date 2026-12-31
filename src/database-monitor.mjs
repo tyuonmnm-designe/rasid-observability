@@ -47,7 +47,7 @@ export async function collectPostgresMetrics(pool, options = {}) {
     const started = performance.now();
     await client.query('SELECT 1');
     const connectionMs = Number((performance.now() - started).toFixed(2));
-    const [db, activity, locks, stats] = await Promise.all([
+    const [db, activity, locks, stats, tables] = await Promise.all([
       client.query('SELECT pg_database_size(current_database())::bigint AS database_size_bytes'),
       client.query(`SELECT count(*) FILTER (WHERE state = 'active')::int AS active_connections,
         count(*)::int AS total_connections,
