@@ -115,6 +115,24 @@ test('database alert webhook requires HTTPS and sends sanitized event payload', 
   assert.equal(JSON.parse(sent.options.body).source,'RASID Observability');
 });
 
+test('database alert webhook retries transient failures with bounded attempts', async () => {
+  let calls = 0;
+  const notify = createDatabaseWebhookNotifier('https://alerts.example.com/hook', async () => {
+    calls++;
+    return calls < 3 ? {ok:false,status:503} : {ok:true,status:200};
+  }, {retries:2,baseDelayMs:0});
+  await notify({databaseId:'primary',type:'alert',code:'LOCK_WAIT'});
+  assert.equal(calls,3);
+
+  calls = 0;
+  const failing = createDatabaseWebhookNotifier('https://alerts.example.com/hook', async () => {
+    calls++;
+    return {ok:false,status:400};
+  }, {retries:4,baseDelayMs:0});
+  await assert.rejects(failing({databaseId:'primary'}), /delivery failed/);
+  assert.equal(calls,1);
+});
+
 test('MySQL adapter collects connection, storage, table, lock and slow query metrics', async () => {
   const sql=[];
   const adapter=createMysqlAdapter(()=>({
