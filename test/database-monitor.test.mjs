@@ -65,3 +65,32 @@ test('database monitor records disconnection and recovery without exposing conne
   assert.ok(recovered.history.some(x=>x.type==='recovered'));
   await monitor.close();
 });
+
+test('database monitor raises and resolves performance alerts', async () => {
+  let overloaded=true;
+  class AlertPool {
+    async connect(){return {query:async sql=>{
+      if(sql==='SELECT 1') return {rows:[{}]};
+      if(sql.includes('pg_database_size')) return {rows:[{database_size_bytes:'10'}]};
+      if(sql.includes('pg_stat_activity')) return {rows:[{active_connections:overloaded?9:1,total_connections:overloaded?9:1,max_connections:10,waiting_connections:overloaded?1:0,longest_active_query_ms:overloaded?12000:10}]};
+      if(sql.includes('pg_locks')) return {rows:[{lock_count:overloaded?2:0,waiting_locks:overloaded?1:0}]};
+      if(sql.includes('pg_stat_user_tables')) return {rows:[]};
+      if(sql.includes('pg_stat_statements')) return {rows:[{slow_queries:overloaded?2:0,max_query_ms:overloaded?5000:10,max_mean_query_ms:overloaded?2000:10}]};
+      return {rows:[{transactions:'2',deadlocks:'0'}]};
+    },release(){}}}
+    async end(){}
+  }
+  const target=validateDatabaseTargets([{id:'alert-db',engine:'postgresql',connectionString:'postgres://u:p@db/app',connectionAlertPercent:80,longQueryAlertMs:1000}]);
+  const monitor=createDatabaseMonitor(target,AlertPool);
+  await monitor.start();
+  const active=monitor.get('alert-db').activeAlerts.map(x=>x.code);
+  assert.ok(active.includes('CONNECTIONS_HIGH'));
+  assert.ok(active.includes('LOCK_WAIT'));
+  assert.ok(active.includes('SLOW_QUERIES'));
+  assert.ok(active.includes('LONG_RUNNING_QUERY'));
+  overloaded=false;
+  const cleared=await monitor.checkNow('alert-db');
+  assert.equal(cleared.activeAlerts.length,0);
+  assert.ok(cleared.history.some(x=>x.type==='resolved'&&x.code==='LOCK_WAIT'));
+  await monitor.close();
+});
