@@ -54,6 +54,8 @@ test('database monitor records disconnection and recovery without exposing conne
   assert.equal(monitor.get('primary').status,'disconnected');
   assert.doesNotMatch(monitor.get('primary').error,/secret/);
   fail=false;
-  await monitor.get('primary');
+  const recovered=await monitor.checkNow('primary');
+  assert.equal(recovered.status,'healthy');
+  assert.ok(recovered.history.some(x=>x.type==='recovered'));
   await monitor.close();
 });
