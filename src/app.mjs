@@ -1,6 +1,7 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { validateDatabaseTargets, createDatabaseMonitor } from './database-monitor.mjs';
+import { createDatabaseHistoryStore } from './database-history-store.mjs';
 
 const port = Number(process.env.PORT || 4100);
 const user = process.env.DASHBOARD_USER || 'operator';
@@ -17,7 +18,8 @@ const databaseTargets = validateDatabaseTargets(process.env.DATABASE_MONITORS ||
 let databaseMonitor = null;
 if (databaseTargets.length) {
   const { Pool } = await import('pg');
-  databaseMonitor = createDatabaseMonitor(databaseTargets, Pool);
+  const historyStore = createDatabaseHistoryStore(process.env.DATABASE_HISTORY_FILE || './data/database-history.json');
+  databaseMonitor = createDatabaseMonitor(databaseTargets, Pool, historyStore);
   await databaseMonitor.start();
 }
 const points = [];
