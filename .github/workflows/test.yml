@@ -9,6 +9,56 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      TEST_POSTGRES_URL: postgresql://rasid_test:rasid_test_password@127.0.0.1:5432/rasid_test
+      TEST_MYSQL_URL: mysql://root:rasid_mysql_password@127.0.0.1:3306/mysql
+      TEST_MARIADB_URL: mysql://root:rasid_maria_password@127.0.0.1:3307/mysql
+      TEST_MONGODB_URL: mongodb://127.0.0.1:27017/rasid_test
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: rasid_test
+          POSTGRES_PASSWORD: rasid_test_password
+          POSTGRES_DB: rasid_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U rasid_test -d rasid_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: rasid_mysql_password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -prasid_mysql_password"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 15
+      mariadb:
+        image: mariadb:11
+        env:
+          MARIADB_ROOT_PASSWORD: rasid_maria_password
+        ports:
+          - 3307:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 15
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ ping: 1 }).ok'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -20,5 +70,5 @@ jobs:
         run: npm install
       - name: Syntax check
         run: node --check src/app.mjs
-      - name: Tests
+      - name: Tests and database integrations
         run: npm test
