@@ -78,7 +78,7 @@ const server = http.createServer(async (req, res) => {
     if (!batch.length || batch.length > 100) return send(res, 400, {error:'INVALID_BATCH_SIZE'});
     for (const m of batch) {
       if (!m || typeof m.projectId !== 'string' || !/^[a-zA-Z0-9][\w.-]{0,63}$/.test(m.projectId) || !ingestAuth(req, m.projectId)) return send(res, 401, {error:'UNAUTHORIZED_PROJECT'});
-      if (typeof m.service !== 'string' || typeof m.name !== 'string' || !Number.isFinite(m.value) || !['counter','gauge','histogram','error','availability'].includes(m.type)) return send(res, 422, {error:'INVALID_METRIC'});
+      if (typeof m.service !== 'string' || !m.service.trim() || m.service.length > 128 || typeof m.name !== 'string' || !m.name.trim() || m.name.length > 128 || typeof m.value !== 'number' || !Number.isFinite(m.value) || (m.timestamp !== undefined && (typeof m.timestamp !== 'number' || !Number.isFinite(m.timestamp) || m.timestamp < 0 || m.timestamp > Date.now() + 300000)) || !['counter','gauge','histogram','error','availability'].includes(m.type)) return send(res, 422, {error:'INVALID_METRIC'});
     }
     for (const m of batch) { const p = {...m,timestamp:Number(m.timestamp)||Date.now()}; points.push(p); events.unshift(p); }
     if (points.length > 5000) points.splice(0, points.length - 5000);
